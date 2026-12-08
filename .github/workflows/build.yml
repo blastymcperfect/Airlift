@@ -1,0 +1,212 @@
+name: Build Airlift
+
+# Emersonar standard build. Runs only when started by hand:
+# Actions -> "Build Airlift" -> "Run workflow" -> pick both / mac / windows.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Which build"
+        type: choice
+        options: [both, mac, windows]
+        default: both
+
+env:
+  PRODUCT: Airlift
+
+jobs:
+  mac:
+    if: inputs.platform != 'windows'
+    name: macOS
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check docs match the version
+        shell: bash
+        run: |
+          VER=$(sed -nE "s/^project\($PRODUCT VERSION ([0-9.]+).*/\1/p" CMakeLists.txt)
+          echo "VER=$VER" >> $GITHUB_ENV
+          ok=1
+          for f in "Docs/READ FIRST (Mac).txt" "Docs/READ FIRST (Windows).txt"; do
+            grep -q "Test build $VER " "$f" || { echo "::error::$f doesn't say 'Test build $VER'"; ok=0; }
+            grep -q "Installed version: $VER" "$f" || { echo "::error::$f doesn't say 'Installed version: $VER'"; ok=0; }
+          done
+          for f in "Docs/$PRODUCT Manual $VER.pdf" "Docs/$PRODUCT Change Log $VER.pdf"; do
+            [ -f "$f" ] || { echo "::error::missing $f (run tools/make_docs.py)"; ok=0; }
+          done
+          [ $ok = 1 ]
+
+      - name: Configure
+        shell: bash
+        run: |
+          if ! cmake -S . -B build -DEMSR_TORTURE=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 > configure.log 2>&1; then
+            tail -n 25 configure.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Ad-hoc sign
+        run: |
+          cd build/${PRODUCT}_artefacts/Release
+          codesign --force --deep --sign - VST3/$PRODUCT.vst3
+          codesign --force --deep --sign - AU/$PRODUCT.component
+
+      - name: Check chips and minimum macOS
+        shell: bash
+        run: |
+          R=build/${PRODUCT}_artefacts/Release
+          for b in VST3/$PRODUCT.vst3/Contents/MacOS/$PRODUCT AU/$PRODUCT.component/Contents/MacOS/$PRODUCT; do
+            echo "::notice::$b: $(lipo -archs $R/$b), min macOS $(vtool -show-build $R/$b 2>/dev/null | awk '/minos/ {print $2}' | sort -u | tr '\n' ' ')"
+          done
+
+      - name: Validate (pluginval)
+        shell: bash
+        run: |
+          curl -sL -o pv.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+          unzip -q pv.zip
+          PV=pluginval.app/Contents/MacOS/pluginval
+          R=build/${PRODUCT}_artefacts/Release
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/$PRODUCT.component"
+          cp -R "$R/AU/$PRODUCT.component" "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -a > /dev/null 2>&1 || true
+          for p in "$R/VST3/$PRODUCT.vst3" "$HOME/Library/Audio/Plug-Ins/Components/$PRODUCT.component"; do
+            if $PV --strictness-level 5 --validate-in-process --skip-gui-tests "$p" > pv.log 2>&1; then
+              echo "::notice::pluginval passed: $p"
+            else
+              echo "::error::pluginval failed: $p"
+              { grep -iE "fail|error|crash|could not" pv.log || true; } | head -15 | while IFS= read -r l; do echo "::error::$l"; done
+              tail -n 30 pv.log || true
+            fi
+          done
+          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/$PRODUCT.component"
+
+      - name: NaN/Inf torture test
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          # Emersonar audio safety: host the built VST3 like a DAW and try to make it output NaN/Inf
+          T=$(find build -type f \( -name EmersonarTorture -o -name EmersonarTorture.exe \) -not -path "*.dSYM*" | head -1)
+          [ -n "$T" ] || { echo "::error::torture test host was not built (configure with -DEMSR_TORTURE=ON)"; exit 1; }
+          "$T" "build/${PRODUCT}_artefacts/Release/VST3/${PRODUCT}.vst3"
+
+      - name: Package (one flat download)
+        shell: bash
+        run: |
+          mkdir -p dist
+          R=build/${PRODUCT}_artefacts/Release
+          cp "Docs/READ FIRST (Mac).txt" "dist/READ FIRST.txt"
+          cp "Docs/$PRODUCT Manual $VER.pdf" "Docs/$PRODUCT Change Log $VER.pdf" dist/
+          ditto -c -k --keepParent $R/VST3/$PRODUCT.vst3 dist/$PRODUCT-VST3-mac.zip
+          ditto -c -k --keepParent $R/AU/$PRODUCT.component dist/$PRODUCT-AU-mac.zip
+          ls -la dist
+
+      - name: Test the READ FIRST install command (zip, then unzipped folder)
+        shell: bash
+        run: |
+          # pull the command out of READ FIRST exactly as a tester would copy it
+          python3 -c 'import re; t=open("dist/READ FIRST.txt").read(); print(next(b for b in re.split(r"\n-{20,}\n", t) if "ls -td" in b))' > install_cmd.sh
+          check() { echo "$1" | grep -q "Installed version: $VER" && [ -d ~/Library/Audio/Plug-Ins/VST3/$PRODUCT.vst3 ] && [ -d ~/Library/Audio/Plug-Ins/Components/$PRODUCT.component ]; }
+          mkdir -p ~/Downloads
+          # 1) the zip as downloaded from GitHub
+          (cd dist && zip -qr ~/Downloads/$PRODUCT-macOS.zip .)
+          out=$(bash install_cmd.sh 2>&1); echo "$out" | tail -3
+          check "$out" || { echo "::error::install command failed (zip)"; exit 1; }
+          # 2) the folder Safari makes when it unzips
+          rm -f ~/Downloads/$PRODUCT-macOS.zip
+          rm -rf ~/Library/Audio/Plug-Ins/VST3/$PRODUCT.vst3 ~/Library/Audio/Plug-Ins/Components/$PRODUCT.component
+          mkdir -p ~/Downloads/$PRODUCT-macOS && cp -R dist/. ~/Downloads/$PRODUCT-macOS/
+          out=$(bash install_cmd.sh 2>&1); echo "$out" | tail -3
+          check "$out" || { echo "::error::install command failed (unzipped folder)"; exit 1; }
+          echo "::notice::READ FIRST install command works (zip and unzipped folder): Installed version: $VER"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PRODUCT }}-macOS
+          path: dist/
+
+  windows:
+    if: inputs.platform != 'mac'
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        shell: bash
+        run: echo "VER=$(sed -nE "s/^project\($PRODUCT VERSION ([0-9.]+).*/\1/p" CMakeLists.txt)" >> $GITHUB_ENV
+
+      - name: Configure
+        shell: bash
+        run: |
+          if ! cmake -S . -B build -DEMSR_TORTURE=ON -A x64 > configure.log 2>&1; then
+            tail -n 25 configure.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Validate (pluginval)
+        shell: bash
+        run: |
+          curl -sL -o pv.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
+          unzip -q pv.zip
+          P="build/${PRODUCT}_artefacts/Release/VST3/$PRODUCT.vst3"
+          if ./pluginval.exe --strictness-level 5 --validate-in-process --skip-gui-tests "$P" > pv.log 2>&1; then
+            echo "::notice::pluginval passed: $P"
+          else
+            echo "::error::pluginval failed: $P"
+            { grep -iE "fail|error|crash|could not" pv.log || true; } | head -15 | while IFS= read -r l; do echo "::error::$l"; done
+            tail -n 30 pv.log || true
+          fi
+
+      - name: NaN/Inf torture test
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          # Emersonar audio safety: host the built VST3 like a DAW and try to make it output NaN/Inf
+          T=$(find build -type f \( -name EmersonarTorture -o -name EmersonarTorture.exe \) -not -path "*.dSYM*" | head -1)
+          [ -n "$T" ] || { echo "::error::torture test host was not built (configure with -DEMSR_TORTURE=ON)"; exit 1; }
+          "$T" "build/${PRODUCT}_artefacts/Release/VST3/${PRODUCT}.vst3"
+
+      - name: Package (one flat download)
+        shell: bash
+        run: |
+          mkdir -p dist
+          sed 's/$/\r/' "Docs/READ FIRST (Windows).txt" > "dist/READ FIRST.txt"   # Notepad-friendly line ends
+          cp "Docs/$PRODUCT Manual $VER.pdf" "Docs/$PRODUCT Change Log $VER.pdf" dist/
+          cp -R build/${PRODUCT}_artefacts/Release/VST3/$PRODUCT.vst3 dist/
+          sed "s/@VERSION@/$VER/" Docs/install.ps1 | sed 's/$/\r/' > dist/install.ps1
+          ls -la dist
+
+      - name: Test the READ FIRST install command (zip, then extracted folder)
+        shell: powershell
+        run: |
+          $n = $env:PRODUCT
+          $t = Get-Content "dist\READ FIRST.txt" -Raw
+          $cmd = (($t -split "(?m)^-{20,}\r?$") | Where-Object { $_ -match 'shell:Downloads' } | Select-Object -First 1).Trim()
+          $dl = (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path
+          Write-Host "Downloads folder: $dl"
+          New-Item -ItemType Directory -Force $dl | Out-Null
+          $vst = "$env:CommonProgramFiles\VST3\$n.vst3"
+          # 1) the zip as downloaded from GitHub
+          Compress-Archive -Path dist\* -DestinationPath "$dl\$n-Windows.zip" -Force
+          Invoke-Expression $cmd
+          if (-not (Test-Path "$vst\Contents\x86_64-win\$n.vst3")) { Write-Host "::error::install command failed (zip)"; exit 1 }
+          # 2) the folder Windows makes with Extract All
+          Remove-Item "$dl\$n-Windows.zip" -Force; Remove-Item $vst -Recurse -Force
+          New-Item -ItemType Directory -Force "$dl\$n-Windows" | Out-Null
+          Copy-Item dist\* "$dl\$n-Windows" -Recurse -Force
+          Invoke-Expression $cmd
+          if (-not (Test-Path "$vst\Contents\x86_64-win\$n.vst3")) { Write-Host "::error::install command failed (extracted folder)"; exit 1 }
+          Write-Host "::notice::READ FIRST install command works (zip and extracted folder): $n $env:VER"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PRODUCT }}-Windows
+          path: dist/

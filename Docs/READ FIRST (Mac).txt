@@ -1,0 +1,110 @@
+AIRLIFT by emersonar  |  READ FIRST
+Test build 0.1.0 for Mac
+=====================================================================
+
+Thanks for testing Airlift! It adds "air": it lifts the quiet top
+end of a sound (breath, shimmer, cymbal decay), then a high-frequency
+limiter catches the harsh peaks, so you get bright without harsh.
+
+This is a test version. Things may change or break, and that's
+exactly what we want to hear about.
+
+
+WHAT'S IN THIS DOWNLOAD
+---------------------------------------------------------------------
+- READ FIRST.txt                   this file
+- Airlift Manual 0.1.0.pdf        the full guide, for new users
+- Airlift Change Log 0.1.0.pdf    what's new, for returning testers
+- Airlift-VST3-mac.zip            plug-in for Ableton, Bitwig, Reaper...
+- Airlift-AU-mac.zip              Audio Unit for Logic, GarageBand...
+
+Leave the inner zips as they are: the command below opens them.
+
+
+WHAT YOU NEED
+---------------------------------------------------------------------
+- macOS 11 (Big Sur) or newer, on an Intel or Apple Silicon Mac.
+- A DAW such as Ableton Live or Logic Pro.
+
+
+WHY THE TERMINAL STEP?
+---------------------------------------------------------------------
+This test build isn't signed with an Apple Developer certificate yet,
+so macOS would refuse to open it ("can't be opened" or "damaged").
+The command below installs both formats and tells macOS the files
+are OK to run. Run it once for each new version; it replaces the old
+one, so you never move plug-in files by hand.
+
+
+INSTALL (about 1 minute)
+---------------------------------------------------------------------
+1. Quit your DAW if it's open.
+
+2. Make sure this download is in your Downloads folder, still named
+   Airlift-macOS... (zip, or the folder Safari unzipped it into).
+
+3. Open Terminal: press Cmd+Space, type Terminal, press Return.
+
+4. Copy everything between the two lines below, paste it into
+   Terminal, and press Return:
+
+---------------------------------------------------------------------
+cd ~/Downloads && rm -rf Airlift-install && mkdir Airlift-install && cd Airlift-install && \
+SRC="$(ls -td ~/Downloads/Airlift-macOS* | head -1)" && \
+if [ -d "$SRC" ]; then ditto "$SRC" .; else ditto -x -k "$SRC" .; fi && \
+for z in *.zip; do [ -e "$z" ] && ditto -x -k "$z" .; done; \
+mkdir -p ~/Library/Audio/Plug-Ins/VST3 ~/Library/Audio/Plug-Ins/Components && \
+rm -rf ~/Library/Audio/Plug-Ins/VST3/Airlift.vst3 ~/Library/Audio/Plug-Ins/Components/Airlift.component && \
+cp -R Airlift.vst3 ~/Library/Audio/Plug-Ins/VST3/ && \
+cp -R Airlift.component ~/Library/Audio/Plug-Ins/Components/ && \
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Airlift.vst3 ~/Library/Audio/Plug-Ins/Components/Airlift.component && \
+codesign --force --deep --sign - ~/Library/Audio/Plug-Ins/VST3/Airlift.vst3 && \
+codesign --force --deep --sign - ~/Library/Audio/Plug-Ins/Components/Airlift.component && \
+killall -9 AudioComponentRegistrar 2>/dev/null; \
+echo "Installed version: $(defaults read ~/Library/Audio/Plug-Ins/VST3/Airlift.vst3/Contents/Info.plist CFBundleShortVersionString)"
+---------------------------------------------------------------------
+
+5. The last line should say:   Installed version: 0.1.0
+   If it does, you're done. You can close Terminal.
+
+   "No such file or directory": the download isn't in Downloads, or
+   was renamed. Move it there (named Airlift-macOS...) and run the
+   command again.
+
+
+FIRST LAUNCH
+---------------------------------------------------------------------
+Ableton Live:
+  - Settings > Plug-Ins: turn on "Use VST3 Plug-In System Folders"
+    (and "Use Audio Units" if you prefer AU), then click "Rescan".
+  - Drag Airlift from Plug-Ins > Emersonar onto a vocal, a drum
+    bus or your mix bus.
+
+Logic Pro:
+  - Load Airlift as an Audio FX. If it isn't listed:
+    Logic Pro > Settings > Plug-in Manager, find Airlift, click
+    "Reset & Rescan Selection".
+
+Then pick the MODE that matches your source and turn AIR up.
+The manual's Quick start has the rest.
+
+
+SENDING FEEDBACK
+---------------------------------------------------------------------
+Most useful:
+- What you tried, what you expected, and what happened.
+- Your Mac model and macOS version (Apple menu > About This Mac),
+  and your DAW and its version.
+- A screenshot (Cmd+Shift+4) if something looks wrong.
+- If Airlift or your DAW crashes: a crash report. Open Console
+  (Cmd+Space, type Console), click "Crash Reports", find the newest
+  Airlift or DAW entry, and send it along.
+
+Send it all to Charles.
+
+
+UNINSTALL
+---------------------------------------------------------------------
+Paste this into Terminal and press Return:
+
+rm -rf ~/Library/Audio/Plug-Ins/VST3/Airlift.vst3 ~/Library/Audio/Plug-Ins/Components/Airlift.component

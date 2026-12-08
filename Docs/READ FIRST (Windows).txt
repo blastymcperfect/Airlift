@@ -1,0 +1,94 @@
+AIRLIFT by emersonar  |  READ FIRST
+Test build 0.1.0 for Windows
+=====================================================================
+
+Thanks for testing Airlift! It adds "air": it lifts the quiet top
+end of a sound (breath, shimmer, cymbal decay), then a high-frequency
+limiter catches the harsh peaks, so you get bright without harsh.
+
+This is a test version. Things may change or break, and that's
+exactly what we want to hear about.
+
+
+WHAT'S IN THIS DOWNLOAD
+---------------------------------------------------------------------
+- READ FIRST.txt                   this file
+- Airlift Manual 0.1.0.pdf        the full guide, for new users
+- Airlift Change Log 0.1.0.pdf    what's new, for returning testers
+- Airlift.vst3                    the plug-in (a folder)
+- install.ps1                      the installer the command below runs
+
+Leave everything as it is: the command below does the installing.
+
+
+WHAT YOU NEED
+---------------------------------------------------------------------
+- Windows 10 or 11, 64-bit.
+- A VST3 host such as Ableton Live, Reaper, FL Studio, Bitwig or
+  Studio One.
+
+
+WHY THE POWERSHELL STEP?
+---------------------------------------------------------------------
+Plug-ins live in a protected Windows folder, so installing needs
+administrator permission. The command below installs Airlift there
+and replaces any older version, so you never move plug-in files by
+hand. Run it once for each new version.
+
+
+INSTALL (about 1 minute)
+---------------------------------------------------------------------
+1. Quit your DAW if it's open.
+
+2. Make sure this download is in your Downloads folder, still named
+   Airlift-Windows... (zip, or the folder you extracted it into).
+
+3. Open PowerShell: click Start, type PowerShell, press Enter.
+   (The normal one is fine - not "Run as administrator".)
+
+4. Copy everything between the two lines below, paste it into
+   PowerShell, and press Enter:
+
+---------------------------------------------------------------------
+$n='Airlift'; $dl=(New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path; $s=(Get-Item "$dl\$n-Windows*" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName; if (-not $s) { Write-Host "Can't find $n-Windows in $dl" -ForegroundColor Red } else { if ($s -like '*.zip') { $t="$env:TEMP\$n-install"; Remove-Item $t -Recurse -Force -ErrorAction SilentlyContinue; Expand-Archive $s $t -Force; $s=$t }; $i=(Get-ChildItem $s -Recurse -Filter install.ps1 | Select-Object -First 1).FullName; Start-Process powershell -Verb RunAs -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$i`"" }
+---------------------------------------------------------------------
+
+5. Windows asks "Do you want to allow this app to make changes to
+   your device?" - click Yes.
+
+6. A blue window opens and should say:   Installed version: 0.1.0
+   Press Enter to close it. You're done.
+
+   "Can't find Airlift-Windows": the download isn't in Downloads, or
+   was renamed. Move it there (named Airlift-Windows...) and run the
+   command again.
+   "Install failed ... in use": your DAW is still open. Quit it and
+   run the command again.
+
+
+FIRST LAUNCH
+---------------------------------------------------------------------
+In your DAW: rescan plug-ins (Ableton: Settings > Plug-Ins > turn on
+"Use VST3 Plug-In System Folders", then Rescan), then put Airlift
+on a vocal, a drum bus or your mix bus.
+
+Then pick the MODE that matches your source and turn AIR up.
+The manual's Quick start has the rest.
+
+
+SENDING FEEDBACK
+---------------------------------------------------------------------
+Most useful:
+- What you tried, what you expected, and what happened.
+- Your PC, Windows version and DAW (with versions).
+- A screenshot (Windows+Shift+S) if something looks wrong.
+- If Airlift or your DAW crashes, say exactly what you did just
+  before, and send any crash message or dump file it shows.
+
+Send it all to Charles.
+
+
+UNINSTALL
+---------------------------------------------------------------------
+Delete this folder (administrator permission needed):
+    C:\Program Files\Common Files\VST3\Airlift.vst3
