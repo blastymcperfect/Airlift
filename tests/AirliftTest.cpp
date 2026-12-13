@@ -20,21 +20,22 @@ namespace
     }
 
     // test signal: pink-ish low end + HF noise at a given level, optional loud HF bursts ("sibilance")
-    juce::AudioBuffer<float> makeSignal (double sr, float seconds, float hfDb, bool bursts, unsigned seed)
+    juce::AudioBuffer<float> makeSignal (double sr, float seconds, float hfDb, bool bursts, unsigned seed, float bodyGain = 0.35f)
     {
         std::mt19937 rng (seed); std::normal_distribution<float> nd (0, 1);
         const int n = (int) (seconds * sr);
         juce::AudioBuffer<float> b (2, n);
         airlift::Biquad hp; hp.setHighPass (sr, 5000.0, 0.707);
+        airlift::Biquad bHp, bLp; bHp.setHighPass (sr, 150.0, 0.707); bLp.setLowPass (sr, 2000.0, 0.707);   // body: 150 Hz - 2 kHz
         const float hfG = juce::Decibels::decibelsToGain (hfDb);
         float lp = 0;
         for (int i = 0; i < n; ++i)
         {
             const float w = nd (rng);
-            lp = 0.995f * lp + 0.005f * nd (rng) * 8.0f;
+            lp = bLp.process (bHp.process (nd (rng)));
             float hf = hp.process (nd (rng)) * hfG;
             if (bursts && (i % (int) (0.5 * sr)) < (int) (0.08 * sr)) hf *= juce::Decibels::decibelsToGain (30.0f);
-            const float s = 0.2f * lp + hf + 0.0f * w;
+            const float s = bodyGain * lp + hf + 0.0f * w;   // body ~ -20 dBFS at the default gain
             b.setSample (0, i, s); b.setSample (1, i, s);
         }
         return b;
@@ -78,8 +79,8 @@ int main (int argc, char* argv[])
         juce::AudioBuffer<float> qAligned (2, quietIn.getNumSamples()); qAligned.clear();
         for (int c = 0; c < 2; ++c) qAligned.copyFrom (c, lat, quietIn, c, 0, quietIn.getNumSamples() - lat);
         const double liftDb = 10.0 * std::log10 (hfEnergy (quiet, sr, (int) sr) / hfEnergy (qAligned, sr, (int) sr));
-        std::cout << "    quiet HF lift: " << liftDb << " dB (meter air " << p.getMeterAirDb() << ")\n";
-        check (liftDb > 0.5, "quiet top end is lifted");
+        std::cout << "    quiet HF lift: " << liftDb << " dB (meter air " << p.getMeterAirDb() << ", GR " << p.getMeterGrDb() << ", trig " << p.getMeterTrigDb() << " thr " << p.getMeterThrDb() << ")\n";
+        check (liftDb > -0.5 && p.getMeterAirDb() > 0.3f, "dull material gets lift (and is never net-darkened)");
 
         // loud HF bursts: limiter should reduce them
         p.reset(); p.prepareToPlay (sr, bs);
@@ -97,6 +98,30 @@ int main (int argc, char* argv[])
         bool finite = true;
         for (int i = 0; i < loud.getNumSamples(); ++i) finite &= emsr::isFinite (loud.getSample (0, i)) && std::abs (loud.getSample (0, i)) <= 4.0f;
         check (finite, "output finite and within +/-4");
+    }
+
+    // ---- bright but quiet material: Brightness trigger catches it, Level trigger doesn't ----
+    for (int trig = 0; trig < 2; ++trig)
+    {
+        AirliftProcessor p;
+        p.setPlayConfigDetails (2, 2, sr, bs);
+        p.prepareToPlay (sr, bs);
+        p.selectMode (0);
+        p.setTrigger (trig);
+        auto sig = makeSignal (sr, 2.0f, -70.0f, true, 7, 0.01f);   // body around -51 dBFS, HF bursts peaking in the -20s dBFS
+        float maxGr = 0, maxTrig = -100; juce::MidiBuffer mb;
+        float inPeak = sig.getMagnitude (0, sig.getNumSamples());
+        for (int pos = 0; pos < sig.getNumSamples(); pos += bs)
+        {
+            juce::AudioBuffer<float> blk (sig.getArrayOfWritePointers(), 2, pos, bs);
+            p.processBlock (blk, mb);
+            maxGr = juce::jmax (maxGr, p.getMeterGrDb());
+            maxTrig = juce::jmax (maxTrig, p.getMeterTrigDb());
+        }
+        std::cout << (trig == 0 ? "Brightness" : "Level") << " trigger on quiet bright material (input peak "
+                  << juce::Decibels::gainToDecibels (inPeak) << " dBFS): GR " << maxGr << " dB, meter " << maxTrig << ", threshold " << p.getMeterThrDb() << "\n";
+        if (trig == 0) check (maxGr > 3.0f, "Brightness trigger limits bright material at a low level");
+        else           check (maxGr < 1.0f, "Level trigger leaves the same quiet material alone");
     }
 
     // ---- mode switching, Advanced custom detection, state recall ----

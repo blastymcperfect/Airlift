@@ -58,7 +58,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int kW = 980, kClosedH = 660, kOpenH = 860;
+    static constexpr int kW = 980, kClosedH = 660, kOpenH = 912;
 
 private:
     void timerCallback() override;
@@ -80,6 +80,8 @@ private:
                      listenButton { "LISTEN: LIMITER ONLY" }, resetButton { "Reset to mode defaults" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
     juce::OwnedArray<airlift::ui::AdvancedCell> cells;
+    juce::TextButton triggerButtons[2] { juce::TextButton ("Brightness"), juce::TextButton ("Level") };
+    float mTrig = -100, mThr = 0;
 
     float mAir = 0, mGr = 0, mOut = -100;   // smoothed meter readings
     int shownMode = -1;

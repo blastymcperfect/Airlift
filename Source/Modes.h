@@ -20,6 +20,7 @@ namespace airlift
         int   shape;          // shelf shape: 0 gentle, 1 medium, 2 steep
         // front knobs
         float air, smooth, mix, outDb;
+        int   trigger = 0;   // limiter trigger: 0 Brightness, 1 Level
     };
 
     inline constexpr int kNumModes = 7;
@@ -51,4 +52,5 @@ namespace airlift
 
     inline const char* kShapeNames[] = { "Gentle", "Medium", "Steep" };
     inline const char* kLinkNames[]  = { "Each side", "Linked" };
+    inline const char* kTriggerNames[] = { "Brightness", "Level" };
 }

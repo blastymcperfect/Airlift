@@ -21,6 +21,7 @@ namespace ParamIDs
     inline constexpr const char* saturation = "saturation";
     inline constexpr const char* detection  = "detection";
     inline constexpr const char* shape      = "shape";
+    inline constexpr const char* trigger    = "trigger";
 }
 
 class AirliftProcessor : public juce::AudioProcessor,
@@ -68,6 +69,9 @@ public:
     float getMeterAirDb() const noexcept { return engine.meterAirDb.load(); }
     float getMeterGrDb() const noexcept  { return engine.meterGrDb.load(); }
     float getMeterOutDb() const noexcept { return engine.meterOutDb.load(); }
+    float getMeterTrigDb() const noexcept { return engine.meterTrigDb.load(); }
+    float getMeterThrDb() const noexcept { return engine.meterThrDb.load(); }
+    void  setTrigger (int t);
     int   getLatencyMs() const noexcept  { return (int) airlift::Engine::kMaxLookaheadMs; }
 
 private:

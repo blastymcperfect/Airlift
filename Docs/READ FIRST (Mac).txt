@@ -1,5 +1,5 @@
 AIRLIFT by emersonar  |  READ FIRST
-Test build 0.1.0 for Mac
+Test build 0.2.0 for Mac
 =====================================================================
 
 Thanks for testing Airlift! It adds "air": it lifts the quiet top
@@ -13,8 +13,8 @@ exactly what we want to hear about.
 WHAT'S IN THIS DOWNLOAD
 ---------------------------------------------------------------------
 - READ FIRST.txt                   this file
-- Airlift Manual 0.1.0.pdf        the full guide, for new users
-- Airlift Change Log 0.1.0.pdf    what's new, for returning testers
+- Airlift Manual 0.2.0.pdf        the full guide, for new users
+- Airlift Change Log 0.2.0.pdf    what's new, for returning testers
 - Airlift-VST3-mac.zip            plug-in for Ableton, Bitwig, Reaper...
 - Airlift-AU-mac.zip              Audio Unit for Logic, GarageBand...
 
@@ -64,7 +64,7 @@ killall -9 AudioComponentRegistrar 2>/dev/null; \
 echo "Installed version: $(defaults read ~/Library/Audio/Plug-Ins/VST3/Airlift.vst3/Contents/Info.plist CFBundleShortVersionString)"
 ---------------------------------------------------------------------
 
-5. The last line should say:   Installed version: 0.1.0
+5. The last line should say:   Installed version: 0.2.0
    If it does, you're done. You can close Terminal.
 
    "No such file or directory": the download isn't in Downloads, or

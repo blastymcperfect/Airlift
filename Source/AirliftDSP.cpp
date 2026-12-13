@@ -64,6 +64,19 @@ namespace airlift
         a2 = (1 - alpha) / a0;
     }
 
+    void Biquad::setLowPass (double fs, double f, double q)
+    {
+        f = std::min (std::max (f, 20.0), 0.45 * fs);
+        const double w = 2.0 * kPi * f / fs, cw = std::cos (w), sw = std::sin (w);
+        const double alpha = sw / (2.0 * q);
+        const double a0 = 1 + alpha;
+        b0 = (1 - cw) / 2 / a0;
+        b1 = (1 - cw) / a0;
+        b2 = (1 - cw) / 2 / a0;
+        a1 = -2 * cw / a0;
+        a2 = (1 - alpha) / a0;
+    }
+
     bool Biquad::stateIsFinite() const { return emsr::isFinite (z1) && emsr::isFinite (z2); }
 
     // ---------------------------------------------------------------- Engine
@@ -87,11 +100,14 @@ namespace airlift
         {
             c.airDetHp.reset(); c.airShelf.reset(); c.scHp.reset(); c.limShelf.reset();
             c.airMs = 0; c.liftDb = 0; c.grDb = 0; c.satLp = 0; c.satPrev = 0;
+            c.bodyInHp.reset(); c.bodyInLp.reset(); c.bodyScHp.reset(); c.bodyScLp.reset();
+            c.bodyInLp2.reset(); c.bodyScLp2.reset(); c.scHp2.reset(); c.hfScMs = 0;
+            c.bodyInMs = 0; c.bodyScMs = 0; c.hfDisp = -100.0f;
             std::fill (c.wetLine.begin(), c.wetLine.end(), 0.0f);
             std::fill (c.dryLine.begin(), c.dryLine.end(), 0.0f);
         }
         writePos = 0; counter = 0; first = true;
-        meterAirDb = 0; meterGrDb = 0; meterOutDb = -100;
+        meterAirDb = 0; meterGrDb = 0; meterOutDb = -100; meterTrigDb = -100; meterThrDb = 0;
     }
 
     void Engine::process (juce::AudioBuffer<float>& buffer, const Settings& in)
@@ -114,10 +130,19 @@ namespace airlift
         const float outT    = juce::Decibels::decibelsToGain (finiteClamp (in.outDb, -24.0f, 24.0f, 0.0f));
         const double q      = shapeQ (in.shape);
         const bool linked   = in.linked && nc > 1;
-        const float limHz   = clampf (liftHz * 0.8f, 2000.0f, std::min (14000.0f, nyq));
+        // the limiter listens where harshness lives (sibilance, hats, pick attack): never below 4.5 kHz
+        const float limHz   = clampf (std::max (liftHz * 0.8f, 4500.0f), 2000.0f, std::min (14000.0f, nyq));
 
-        // limiter threshold on the HF peak: SMOOTH 0% = -8 dBFS (barely touches), 100% = -32 dBFS
-        const float thrDb = -8.0f - 24.0f * smooth;
+        const bool brightness = in.trigger == 0;
+        // limiter threshold, set by SMOOTH:
+        //  Brightness: fast HF level over the body's level, 0% = +6 dB .. 100% = -18 dB (typical balanced material sits near -18)
+        //  Level:      HF peak in dBFS,               0% = -8 dBFS              .. 100% = -32 dBFS
+        const float thrDb = brightness ? 6.0f - 24.0f * smooth : -8.0f - 24.0f * smooth;
+        // the body band: mids and lows, below the treble being judged
+        const float bodyHz = clampf (std::min (liftHz, limHz) * 0.4f, 400.0f, 2500.0f);
+        const double hfAtt = std::exp (-1.0 / (0.0005 * sr)), hfRel = std::exp (-1.0 / (0.020 * sr));
+        const double bodyAtt = std::exp (-1.0 / (0.005 * sr)), bodyRel = std::exp (-1.0 / (0.080 * sr));
+        const float dispFall = (float) (60.0 / sr);   // trigger meter falls at 60 dB/s
         constexpr float knee = 6.0f;   // soft knee, so gentle settings ease in
         const float liftCeil = air * maxLift;
 
@@ -145,8 +170,13 @@ namespace airlift
         for (int c = 0; c < nc; ++c)
         {
             ch[(size_t) c].airDetHp.setHighPass (sr, liftHz, 0.707);
-            ch[(size_t) c].scHp.setHighPass (sr, limHz, 0.707);
+            auto& C = ch[(size_t) c];
+            C.scHp.setHighPass (sr, limHz, 0.541);  C.scHp2.setHighPass (sr, limHz, 1.307);
+            C.bodyInLp2.setLowPass (sr, bodyHz, 1.307);  C.bodyScLp2.setLowPass (sr, bodyHz, 1.307);
+            C.bodyInHp.setHighPass (sr, 100.0, 0.707);  C.bodyScHp.setHighPass (sr, 100.0, 0.707);
+            C.bodyInLp.setLowPass (sr, bodyHz, 0.541);  C.bodyScLp.setLowPass (sr, bodyHz, 0.541);
         }
+        float blockTrig = -100.0f;
 
         float blockLift = 0, blockGr = 0, blockPeak = 0;
         float pk[2] = { 0, 0 };
@@ -162,21 +192,40 @@ namespace airlift
                 const double e = (double) d * d;
                 const double k = e > C.airMs ? airAtt : airRel;
                 C.airMs = e + k * (C.airMs - e);
+                const float b = C.bodyInLp2.process (C.bodyInLp.process (C.bodyInHp.process (data[c][i])));
+                const double eb = (double) b * b;
+                C.bodyInMs = eb + (eb > C.bodyInMs ? airAtt : airRel) * (C.bodyInMs - eb);
             }
 
             // ---- 2. every 8 samples: new lift and limiter shelf settings ----
             if (counter == 0)
             {
-                double linkedMs = 0; float linkedGr = 0;
-                for (int c = 0; c < nc; ++c) { linkedMs = std::max (linkedMs, ch[(size_t) c].airMs); linkedGr = std::max (linkedGr, ch[(size_t) c].grDb); }
+                double linkedMs = 0, linkedBody = 0; float linkedGr = 0;
+                for (int c = 0; c < nc; ++c)
+                {
+                    linkedMs = std::max (linkedMs, ch[(size_t) c].airMs);
+                    linkedBody = std::max (linkedBody, ch[(size_t) c].bodyInMs);
+                    linkedGr = std::max (linkedGr, ch[(size_t) c].grDb);
+                }
 
                 for (int c = 0; c < nc; ++c)
                 {
                     auto& C = ch[(size_t) c];
                     const double ms = linked ? linkedMs : C.airMs;
                     const float levelDb = (float) (10.0 * std::log10 (ms + 1e-14));
-                    // Dolby A-style curve: full lift on quiet HF (below -42 dBFS), none above -12 dBFS
-                    const float quietness = clampf ((-12.0f - levelDb) / 30.0f, 0.0f, 1.0f);
+                    float quietness;
+                    if (brightness)
+                    {
+                        // full lift when the top end is 24 dB or more under the body (dull), none at 4 dB under (already bright)
+                        const double bms = linked ? linkedBody : C.bodyInMs;
+                        const float bodyDb = std::max (-60.0f, (float) (10.0 * std::log10 (bms + 1e-14)));
+                        quietness = clampf ((-4.0f - (levelDb - bodyDb)) / 20.0f, 0.0f, 1.0f);
+                    }
+                    else
+                    {
+                        // Dolby A-style curve: full lift on quiet HF (below -42 dBFS), none above -12 dBFS
+                        quietness = clampf ((-12.0f - levelDb) / 30.0f, 0.0f, 1.0f);
+                    }
                     // fade the lift out near the noise floor so hiss isn't pumped up (-75 .. -90 dBFS)
                     const float aboveNoise = clampf ((levelDb + 90.0f) / 15.0f, 0.0f, 1.0f);
                     const float target = liftCeil * quietness * aboveNoise;
@@ -190,6 +239,7 @@ namespace airlift
 
             // ---- 3. lift, HF saturation, delay line; read the delayed audio and the lookahead sidechain ----
             float audio[2] = { 0, 0 };
+            double body[2] = { 0, 0 }, hfRms[2] = { 0, 0 };
             for (int c = 0; c < nc && c < 2; ++c)
             {
                 auto& C = ch[(size_t) c];
@@ -209,10 +259,19 @@ namespace airlift
                 int ra = writePos - latency;  if (ra < 0) ra += lineLen;
                 int rs = writePos - scDelay;  if (rs < 0) rs += lineLen;
                 audio[c] = C.wetLine[(size_t) ra];
-                pk[c] = std::abs (C.scHp.process (C.wetLine[(size_t) rs]));
+                const float scIn = C.wetLine[(size_t) rs];
+                const float h = C.scHp2.process (C.scHp.process (scIn));
+                pk[c] = std::abs (h);
+                const double eh = (double) h * h;
+                C.hfScMs = eh + (eh > C.hfScMs ? hfAtt : hfRel) * (C.hfScMs - eh);
+                hfRms[c] = C.hfScMs;
+                const float b = C.bodyScLp2.process (C.bodyScLp.process (C.bodyScHp.process (scIn)));
+                const double eb = (double) b * b;
+                C.bodyScMs = eb + (eb > C.bodyScMs ? bodyAtt : bodyRel) * (C.bodyScMs - eb);
+                body[c] = C.bodyScMs;
             }
 
-            if (linked) pk[0] = pk[1] = std::max (pk[0], pk[1]);
+            if (linked) { pk[0] = pk[1] = std::max (pk[0], pk[1]); body[0] = body[1] = std::max (body[0], body[1]); hfRms[0] = hfRms[1] = std::max (hfRms[0], hfRms[1]); }
 
             // ---- 4. limiter gain reduction, applied as a dynamic high-shelf cut ----
             smMix = mixT + smoothCoef * (smMix - mixT);
@@ -220,7 +279,14 @@ namespace airlift
             for (int c = 0; c < nc && c < 2; ++c)
             {
                 auto& C = ch[(size_t) c];
-                const float x = emsr::gainToDb (pk[c]) - thrDb;
+                const float pkDb = emsr::gainToDb (pk[c], -100.0f);
+                // brightness: HF peak relative to the body (body floored at -60 dBFS so silence can't read as "bright")
+                const float bodyDb = std::max (-60.0f, (float) (10.0 * std::log10 (body[c] + 1e-14)));
+                const float hfDb = (float) (10.0 * std::log10 (hfRms[c] + 1e-14));
+                const float trig = pkDb < -70.0f ? -100.0f : (brightness ? hfDb - bodyDb : pkDb);
+                C.hfDisp = std::max (trig, std::max (-100.0f, C.hfDisp - dispFall));
+                blockTrig = std::max (blockTrig, C.hfDisp);
+                const float x = trig - thrDb;
                 const float over = clampf (x <= -knee * 0.5f ? 0.0f : (x >= knee * 0.5f ? x : (x + knee * 0.5f) * (x + knee * 0.5f) / (2.0f * knee)), 0.0f, 18.0f);
                 const float k = over > C.grDb ? grAtt : grRel;
                 C.grDb = over + k * (C.grDb - over);
@@ -245,10 +311,15 @@ namespace airlift
         {
             if (! (C.airDetHp.stateIsFinite() && C.airShelf.stateIsFinite() && C.scHp.stateIsFinite() && C.limShelf.stateIsFinite())
                 || ! emsr::isFinite (C.airMs) || ! emsr::isFinite (C.liftDb) || ! emsr::isFinite (C.grDb)
-                || ! emsr::isFinite (C.satLp) || ! emsr::isFinite (C.satPrev))
+                || ! emsr::isFinite (C.satLp) || ! emsr::isFinite (C.satPrev)
+                || ! emsr::isFinite (C.bodyInMs) || ! emsr::isFinite (C.bodyScMs) || ! emsr::isFinite (C.hfScMs) || ! (C.bodyInLp2.stateIsFinite() && C.bodyScLp2.stateIsFinite() && C.scHp2.stateIsFinite()) || ! emsr::isFinite (C.hfDisp)
+                || ! (C.bodyInHp.stateIsFinite() && C.bodyInLp.stateIsFinite() && C.bodyScHp.stateIsFinite() && C.bodyScLp.stateIsFinite()))
             {
                 C.airDetHp.reset(); C.airShelf.reset(); C.scHp.reset(); C.limShelf.reset();
                 C.airMs = 0; C.liftDb = 0; C.grDb = 0; C.satLp = 0; C.satPrev = 0;
+                C.bodyInHp.reset(); C.bodyInLp.reset(); C.bodyScHp.reset(); C.bodyScLp.reset();
+                C.bodyInLp2.reset(); C.bodyScLp2.reset(); C.scHp2.reset(); C.hfScMs = 0;
+                C.bodyInMs = 0; C.bodyScMs = 0; C.hfDisp = -100.0f;
                 std::fill (C.wetLine.begin(), C.wetLine.end(), 0.0f);
             }
         }
@@ -256,5 +327,7 @@ namespace airlift
         meterAirDb = blockLift * smMix;
         meterGrDb = blockGr;
         meterOutDb = emsr::gainToDb (blockPeak, -100.0f);
+        meterTrigDb = blockTrig;
+        meterThrDb = thrDb;
     }
 }

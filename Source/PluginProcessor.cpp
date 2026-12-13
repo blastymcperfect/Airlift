@@ -53,6 +53,7 @@ AudioProcessorValueTreeState::ParameterLayout AirliftProcessor::createLayout()
         A().withStringFromValueFunction ([] (float v, int) { return v < 0.5f ? String ("Off") : String (roundToInt (v)) + "%"; })));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::detection, 1 }, "Detection", StringArray { airlift::kLinkNames[0], airlift::kLinkNames[1] }, d.linked));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::shape, 1 }, "Shelf Shape", StringArray { airlift::kShapeNames[0], airlift::kShapeNames[1], airlift::kShapeNames[2] }, d.shape));
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::trigger, 1 }, "Limiter Trigger", StringArray { airlift::kTriggerNames[0], airlift::kTriggerNames[1] }, d.trigger));
     return { p.begin(), p.end() };
 }
 
@@ -96,6 +97,7 @@ void AirliftProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     s.mix         = raw (ParamIDs::mix) / 100.0f;
     s.outDb       = raw (ParamIDs::output);
     s.listen      = raw (ParamIDs::listen) > 0.5f;
+    s.trigger     = raw (ParamIDs::trigger) > 0.5f ? 1 : 0;
     engine.process (buffer, s);
 }
 
@@ -143,7 +145,10 @@ void AirliftProcessor::applyAdvanced (const airlift::Mode& m)
     setParam (ParamIDs::saturation, m.saturation);
     setParam (ParamIDs::detection, (float) m.linked);
     setParam (ParamIDs::shape, (float) m.shape);
+    setParam (ParamIDs::trigger, (float) m.trigger);
 }
+
+void AirliftProcessor::setTrigger (int t) { setParam (ParamIDs::trigger, (float) jlimit (0, 1, t)); }
 
 void AirliftProcessor::applyFront (const airlift::Mode& m)
 {
@@ -176,7 +181,8 @@ bool AirliftProcessor::isAdvancedCustom() const
         || differs (raw (ParamIDs::lookahead), m.lookaheadMs, 0.06f)
         || differs (raw (ParamIDs::saturation), m.saturation, 0.06f)
         || roundToInt (raw (ParamIDs::detection)) != m.linked
-        || roundToInt (raw (ParamIDs::shape)) != m.shape;
+        || roundToInt (raw (ParamIDs::shape)) != m.shape
+        || roundToInt (raw (ParamIDs::trigger)) != m.trigger;
 }
 
 // the mode was changed by the host (automation, a generic editor): load its recipe on the message thread

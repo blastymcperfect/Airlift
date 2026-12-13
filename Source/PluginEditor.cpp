@@ -242,6 +242,15 @@ AirliftEditor::AirliftEditor (AirliftProcessor& p) : AudioProcessorEditor (p), p
                        { ParamIDs::detection, "Detection", true }, { ParamIDs::shape, "Shelf shape", true } };
     for (auto& d : defs) addChildComponent (cells.add (new AdvancedCell (proc.apvts, d.id, d.label, d.choice)));
 
+    for (int t = 0; t < 2; ++t)
+    {
+        triggerButtons[t].getProperties().set ("accent", "amber");
+        triggerButtons[t].setTooltip (t == 0 ? "Limit treble that's too loud compared with the rest of the sound, at any volume"
+                                             : "Limit treble that's too loud in absolute level (needs a hotter input)");
+        triggerButtons[t].onClick = [this, t] { proc.setTrigger (t); };
+        addChildComponent (triggerButtons[t]);
+    }
+
     setSize (kW, proc.advancedOpen ? kOpenH : kClosedH);
     setAdvancedOpen (proc.advancedOpen);
     startTimerHz (30);
@@ -260,13 +269,14 @@ void AirliftEditor::setAdvancedOpen (bool open)
     advancedButton.setToggleState (false, dontSendNotification);
     advancedButton.getProperties().set ("open", open);
     for (auto* c : cells) c->setVisible (open);
+    for (auto& b : triggerButtons) b.setVisible (open);
     setSize (kW, open ? kOpenH : kClosedH);
     resized();
     repaint();
 }
 
 Rectangle<int> AirliftEditor::mainArea() const { return { 284, 64 + 22, 472, getHeight() - 64 - 44 }; }
-Rectangle<int> AirliftEditor::cardArea() const { return mainArea().withHeight (proc.advancedOpen ? 296 : 96); }
+Rectangle<int> AirliftEditor::cardArea() const { return mainArea().withHeight (proc.advancedOpen ? 348 : 96); }
 Rectangle<int> AirliftEditor::knobCard (int i) const { return { 284 + i * (109 + 12), cardArea().getBottom() + 20, 109, 236 }; }
 Rectangle<int> AirliftEditor::meterArea() const { return { 780, 64, 200, getHeight() - 64 }; }
 
@@ -281,7 +291,8 @@ void AirliftEditor::resized()
     const int cw = (card.getWidth() - 36 - 24) / 4;
     for (int i = 0; i < cells.size(); ++i)
         cells[i]->setBounds (card.getX() + 18 + (i % 4) * (cw + 8), card.getY() + 96 + (i / 4) * 84, cw, 76);
-    revertButton.setBounds (card.getRight() - 18 - 120, card.getY() + 266, 120, 22);
+    for (int t = 0; t < 2; ++t) triggerButtons[t].setBounds (card.getX() + 18 + 118 + t * 104, card.getY() + 266, 98, 32);
+    revertButton.setBounds (card.getRight() - 18 - 120, card.getY() + 316, 120, 22);
 
     for (int i = 0; i < 4; ++i)
     {
@@ -330,10 +341,19 @@ void AirliftEditor::paint (Graphics& g)
     if (proc.advancedOpen)
     {
         g.setColour (col::dim);
+        drawSpaced (g, "LIMITER TRIGGER", { ci.getX() + 18, ci.getY() + 266, 116, 32 }, uiFont (10.0f), 0.12f, Justification::centredLeft);
+        const bool bright = proc.apvts.getRawParameterValue (ParamIDs::trigger)->load() < 0.5f;
+        const int tx = ci.getX() + 18 + 118 + 208 + 4;
+        g.setColour (col::soft);
+        g.setFont (uiFont (11.0f));
+        g.drawFittedText (bright ? "Treble vs. the body of the sound. Works at any input level."
+                                 : "How loud the treble is. Needs a hotter input to trigger.",
+                          tx, ci.getY() + 262, ci.getRight() - 18 - tx, 40, Justification::centredLeft, 3);
+        g.setColour (col::dim);
         g.setFont (uiFont (11.0f));
         g.drawText (proc.isAdvancedCustom() ? "Custom: these settings differ from the mode's recipe."
                                             : "The mode's own settings. Edits are saved with your session.",
-                    ci.getX() + 18, ci.getY() + 266, ci.getWidth() - 160, 22, Justification::centredLeft);
+                    ci.getX() + 18, ci.getY() + 316, ci.getWidth() - 160, 22, Justification::centredLeft);
     }
 
     // ---- knob cards ----
@@ -368,30 +388,58 @@ void AirliftEditor::paint (Graphics& g)
     g.setColour (col::dim);
     drawSpaced (g, "METERS", { ma.getX() + 16, ma.getY() + 18, 160, 14 }, uiFont (11.0f, true), 0.16f, Justification::centredLeft);
 
-    struct M { const char* label; Colour c; String read; float lvl; };
+    const bool bright = proc.apvts.getRawParameterValue (ParamIDs::trigger)->load() < 0.5f;
+    // trigger meter scale: brightness -30..+12 dB (treble over body), level -48..0 dBFS
+    const float tLo = bright ? -30.0f : -48.0f, tHi = bright ? 12.0f : 0.0f;
+    auto tPos = [&] (float v) { return (v - tLo) / (tHi - tLo); };
+    auto signedDb = [] (float v) { return (v >= 0.05f ? "+" : (v <= -0.05f ? String (CharPointer_UTF8 ("\xe2\x88\x92")) : String())) + String (std::abs (v), 1); };
+    const String minus (CharPointer_UTF8 ("\xe2\x88\x92"));
+
+    struct M { String label; Colour c; String read; float lvl; float thr; };
     const M meters[] = {
-        { "AIR ADDED", col::amber, "+" + String (mAir, 1), mAir / 16.0f },
-        { "LIMIT GR",  col::blue,  String (CharPointer_UTF8 ("\xe2\x88\x92")) + String (mGr, 1), mGr / 12.0f },
-        { "OUT",       Colour (0xffd9d6cf), mOut <= -99.0f ? String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")) : String (mOut, 1), (mOut + 48.0f) / 48.0f } };
-    const int top = ma.getY() + 48, bottom = ma.getBottom() - 70, colW = (ma.getWidth() - 32) / 3;
-    for (int i = 0; i < 3; ++i)
+        { "AIR ADDED", col::amber, "+" + String (mAir, 1), mAir / 16.0f, -1.0f },
+        { bright ? "BRIGHT" : "HF LEVEL", col::soft, mTrig <= -99.0f ? minus + String (CharPointer_UTF8 ("\xe2\x88\x9e")) : signedDb (mTrig),
+          tPos (mTrig), tPos (mThr) },
+        { "LIMIT GR",  col::blue,  minus + String (mGr, 1), mGr / 12.0f, -1.0f },
+        { "OUT",       Colour (0xffd9d6cf), mOut <= -99.0f ? minus + String (CharPointer_UTF8 ("\xe2\x88\x9e")) : signedDb (mOut), (mOut + 48.0f) / 48.0f, -1.0f } };
+    const int top = ma.getY() + 48, bottom = ma.getBottom() - 84, colW = (ma.getWidth() - 24) / 4;
+    const int segs = 16, gap = 3;
+    const float segH = (float) (bottom - top - gap * (segs - 1)) / (float) segs;
+    for (int i = 0; i < 4; ++i)
     {
-        const int cx = ma.getX() + 16 + i * colW + colW / 2;
-        const int segs = 16, gap = 3;
-        const float segH = (float) (bottom - top - gap * (segs - 1)) / (float) segs;
-        const int lit = roundToInt (jlimit (0.0f, 1.0f, meters[i].lvl) * segs);
+        const auto& mt = meters[i];
+        const int cx = ma.getX() + 12 + i * colW + colW / 2;
+        const int lit = roundToInt (jlimit (0.0f, 1.0f, mt.lvl) * segs);
+        const int thrSeg = mt.thr >= 0.0f ? roundToInt (jlimit (0.0f, 1.0f, mt.thr) * segs) : segs + 1;
         for (int s = 0; s < segs; ++s)
         {
             const float y = (float) bottom - (float) (s + 1) * segH - (float) (s * gap);
-            g.setColour (s < lit ? meters[i].c : col::segOff);
-            g.fillRoundedRectangle ((float) cx - 11.0f, y, 22.0f, segH, 2.0f);
+            // on the trigger meter, segments past the limiter threshold light blue: that's where it limits
+            const Colour on = (mt.thr >= 0.0f && s >= thrSeg) ? col::blue : mt.c;
+            g.setColour (s < lit ? on : col::segOff);
+            g.fillRoundedRectangle ((float) cx - 9.0f, y, 18.0f, segH, 2.0f);
         }
-        g.setColour (meters[i].c);
-        g.setFont (monoFont (12.0f));
-        g.drawText (meters[i].read, cx - 30, bottom + 8, 60, 16, Justification::centred);
+        if (mt.thr >= 0.0f)
+        {
+            // threshold marker: a line across the bar with a pointer, set by SMOOTH
+            const float ty = (float) bottom - jlimit (0.0f, 1.0f, mt.thr) * (float) (bottom - top);
+            g.setColour (col::blue);
+            g.fillRect ((float) cx - 13.0f, ty - 1.0f, 26.0f, 2.0f);
+            Path tri; tri.addTriangle ((float) cx - 19.0f, ty - 5.0f, (float) cx - 19.0f, ty + 5.0f, (float) cx - 13.0f, ty);
+            g.fillPath (tri);
+        }
+        g.setColour (mt.thr >= 0.0f && mt.lvl >= mt.thr ? col::blue : mt.c);
+        g.setFont (monoFont (11.0f));
+        g.drawText (mt.read, cx - colW / 2, bottom + 8, colW, 16, Justification::centred);
         g.setColour (col::dim);
-        g.setFont (uiFont (10.0f));
-        g.drawFittedText (meters[i].label, cx - 30, bottom + 26, 60, 28, Justification::centredTop, 2);
+        g.setFont (uiFont (9.5f));
+        g.drawFittedText (mt.label, cx - colW / 2, bottom + 26, colW, 26, Justification::centredTop, 2);
+        if (mt.thr >= 0.0f)
+        {
+            g.setColour (col::blue);
+            g.setFont (monoFont (10.0f));
+            g.drawFittedText ("limit\n" + signedDb (mThr), cx - colW / 2, bottom + 50, colW, 28, Justification::centredTop, 2);
+        }
     }
 }
 
@@ -401,6 +449,16 @@ void AirliftEditor::timerCallback()
     follow (mAir, proc.getMeterAirDb(), 0.15f);
     follow (mGr, proc.getMeterGrDb(), 0.15f);
     follow (mOut, jmax (-100.0f, proc.getMeterOutDb()), 0.12f);
+    follow (mTrig, jmax (-100.0f, proc.getMeterTrigDb()), 0.12f);
+    mThr = proc.getMeterThrDb();
+    {
+        // keep the threshold marker live when no audio is running: compute it from SMOOTH and the trigger
+        const float sm = proc.apvts.getRawParameterValue (ParamIDs::smooth)->load() / 100.0f;
+        const bool br = proc.apvts.getRawParameterValue (ParamIDs::trigger)->load() < 0.5f;
+        mThr = br ? 6.0f - 24.0f * sm : -8.0f - 24.0f * sm;
+    }
+    const int trig = proc.apvts.getRawParameterValue (ParamIDs::trigger)->load() < 0.5f ? 0 : 1;
+    for (int t = 0; t < 2; ++t) triggerButtons[t].setToggleState (t == trig, dontSendNotification);
 
     const int mode = proc.getModeIndex();
     if (mode != shownMode)
