@@ -155,7 +155,7 @@ jobs:
         shell: bash
         run: |
           curl -sL -o pv.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
-          unzip -q pv.zip
+          powershell -NoProfile -Command "Expand-Archive -Force pv.zip ."   # the Windows image no longer ships unzip
           P="build/${PRODUCT}_artefacts/Release/VST3/$PRODUCT.vst3"
           if ./pluginval.exe --strictness-level 5 --validate-in-process --skip-gui-tests "$P" > pv.log 2>&1; then
             echo "::notice::pluginval passed: $P"
