@@ -1,22 +1,34 @@
 #pragma once
-// Airlift engine: dynamic high-shelf lift (Dolby A-style upward "air") -> HF soft saturation
-// -> high-frequency limiter (lookahead peak detector driving a dynamic high-shelf cut).
+// Airlift 0.3 engine. Runs at the oversampled rate (the processor wraps it in juce::dsp::Oversampling).
+//
+//   AIR    (macro)  scales its blend:  Lift (Dolby A-style dynamic high shelf), Tape, Tube, Exciter (harmonics),
+//                   all added on top of the original, never replacing it. Air width sets the added layer's stereo spread.
+//   SMOOTH (macro)  scales its blend, in a fixed order:  Tape (rounds peaks) -> Limit (lookahead HF limiter) -> Calm
+//                   (gentle resonance dips). Brightness / Level trigger decides what "too much treble" means.
+//   MIX, OUTPUT, LISTEN (what SMOOTH removes).
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <atomic>
+#include <array>
 #include <vector>
 
 namespace airlift
 {
     struct Settings
     {
-        float liftHz = 8000, maxLiftDb = 12, attackMs = 0.5f, releaseMs = 40, lookaheadMs = 1;
-        float saturation = 0;   // 0..1
-        bool  linked = false;
-        int   shape = 0;        // 0 gentle, 1 medium, 2 steep
-        float air = 0.6f, smooth = 0.55f, mix = 1.0f, outDb = 0;   // air/smooth/mix 0..1
-        bool  listen = false;   // output only what the limiter removes
-        int   trigger = 0;      // 0 = Brightness (treble vs body, works at any level), 1 = Level (absolute HF level)
+        // AIR
+        float air = 0, lift = 1, tape = 0, tube = 0, exciter = 0;          // 0..1
+        float liftHz = 8000, maxLiftDb = 10, width = 1;                    // width 0..2: the added air's sides, 1 = as in the source
+        int   shape = 0;                                                   // 0 gentle, 1 medium, 2 steep
+        // SMOOTH
+        float smooth = 0.4f, limit = 0.6f, smTape = 0.6f, calm = 0.2f;     // 0..1
+        float attackMs = 1, releaseMs = 80, lookaheadMs = 1;
+        bool  linked = true;
+        int   trigger = 0;                                                 // 0 Brightness, 1 Level
+        // global
+        float mix = 1, outDb = 0;
+        bool  listen = false;
+        double baseRate = 48000;                                           // host rate, to keep bands inside the audible range
     };
 
     struct Biquad
@@ -31,44 +43,56 @@ namespace airlift
             return (float) y;
         }
         void setHighShelf (double fs, double f, double gainDb, double q);
+        void setPeak (double fs, double f, double gainDb, double q);
         void setHighPass (double fs, double f, double q);
         void setLowPass (double fs, double f, double q);
+        void setBandPass (double fs, double f, double q);
         bool stateIsFinite() const;
     };
 
     class Engine
     {
     public:
-        static constexpr double kMaxLookaheadMs = 5.0;   // fixed latency, so the DAW's delay compensation never changes
+        static constexpr double kLookaheadMs = 5.0;    // fixed: the DAW's delay compensation never changes
+        static constexpr int kCalmBands = 6;
 
         void prepare (double sampleRate, int maxBlock, int numChannels);
         void reset();
         void process (juce::AudioBuffer<float>& buffer, const Settings& s);
         int  getLatencySamples() const noexcept { return latency; }
 
-        // meters (dB), written by the audio thread
-        std::atomic<float> meterAirDb { 0 }, meterGrDb { 0 }, meterOutDb { -100 };
-        // trigger meter: brightness (dB of treble over body) or HF level (dBFS), and the threshold on the same scale
+        // meters, written by the audio thread
+        std::atomic<float> meterAirDb { 0 }, meterSmoothDb { 0 }, meterOutDb { -100 };
         std::atomic<float> meterTrigDb { -100 }, meterThrDb { 0 };
 
     private:
+        struct Adaa { float prev = 0; };
         struct Chan
         {
-            Biquad airDetHp, airShelf, scHp, limShelf;
-            Biquad bodyInHp, bodyInLp, bodyInLp2, bodyScHp, bodyScLp, bodyScLp2, scHp2;   // 4th-order splits so treble and body don't overlap   // "body" band (mids and lows) for brightness detection
-            double bodyInMs = 0, bodyScMs = 0, hfScMs = 0;
-            float hfDisp = -100.0f;          // peak-hold of the HF sidechain, for the trigger meter
-            double airMs = 0;          // HF mean-square for the lift detector
-            float liftDb = 0;          // smoothed lift
-            float grDb = 0;            // limiter gain reduction
-            float satLp = 0, satPrev = 0;
-            std::vector<float> wetLine, dryLine;   // circular, length latency + 1
+            // AIR
+            Biquad airDetHp, bodyInHp, bodyInLp, bodyInLp2, airShelf;
+            Biquad hfA, exHp, exLp, postHp, postHp2;
+            std::array<Biquad, 4> aaLp;   // 8th-order low-pass on the new harmonics, just below the audible top: nothing reaches the downsampler's transition band
+            double airMs = 0, bodyInMs = 0, hfEnv = 0, exEnv = 0;
+            float liftDb = 0;
+            Adaa aTape, aTube, aExc;
+            // SMOOTH
+            Biquad scHp, scHp2, bodyScHp, bodyScLp, bodyScLp2, limShelf, tapeLp;
+            double bodyScMs = 0, hfScMs = 0;
+            float grDb = 0, hfDisp = -100;
+            Adaa aSmTape;
+            std::array<Biquad, kCalmBands> calmDet, calmEq;
+            std::array<double, kCalmBands> calmMs {};
+            std::array<float, kCalmBands> calmDip {};
+            // meters
+            Biquad mDry, mWet, mWetS, mOut;   // meters: AIR measured above Lift starts, SMOOTH above its own band
+            std::vector<float> wetLine, dryLine;
         };
 
-        double sr = 48000;
+        double sr = 192000;
         int latency = 0, lineLen = 1, writePos = 0, counter = 0;
         std::vector<Chan> ch;
-        float smMix = 1, smOut = 1;
+        float smMix = 1, smOut = 1, gTape = 0, gTube = 0, gExc = 0;
         bool first = true;
     };
 }

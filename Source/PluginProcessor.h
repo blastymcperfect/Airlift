@@ -1,27 +1,36 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
 #include "AirliftDSP.h"
 #include "Modes.h"
 
 namespace ParamIDs
 {
-    // front panel
-    inline constexpr const char* mode       = "mode";
+    inline constexpr const char* mode       = "mode";        // the preset
+    // AIR
     inline constexpr const char* air        = "air";
-    inline constexpr const char* smooth     = "smooth";
-    inline constexpr const char* mix        = "mix";
-    inline constexpr const char* output     = "output";
-    inline constexpr const char* listen     = "listen";
-    // Advanced (each mode loads these)
+    inline constexpr const char* airLift    = "airLift";
+    inline constexpr const char* airTape    = "airTape";
+    inline constexpr const char* airTube    = "airTube";
+    inline constexpr const char* airExciter = "airExciter";
     inline constexpr const char* liftHz     = "liftHz";
     inline constexpr const char* maxLift    = "maxLift";
+    inline constexpr const char* width      = "width";
+    inline constexpr const char* shape      = "shape";
+    // SMOOTH
+    inline constexpr const char* smooth     = "smooth";
+    inline constexpr const char* smLimit    = "smLimit";
+    inline constexpr const char* smTape     = "smTape";
+    inline constexpr const char* smCalm     = "smCalm";
     inline constexpr const char* attack     = "attack";
     inline constexpr const char* release    = "release";
     inline constexpr const char* lookahead  = "lookahead";
-    inline constexpr const char* saturation = "saturation";
-    inline constexpr const char* detection  = "detection";
-    inline constexpr const char* shape      = "shape";
     inline constexpr const char* trigger    = "trigger";
+    inline constexpr const char* detection  = "detection";
+    // global
+    inline constexpr const char* mix        = "mix";
+    inline constexpr const char* output     = "output";
+    inline constexpr const char* listen     = "listen";
 }
 
 class AirliftProcessor : public juce::AudioProcessor,
@@ -59,35 +68,43 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
     // ---- UI-facing (message thread) ----
-    int  getModeIndex() const;
-    void selectMode (int index);          // loads the mode's Advanced settings and front knobs
-    void resetFrontToMode();              // "Reset to mode defaults": AIR, SMOOTH, MIX, OUTPUT
-    void revertAdvancedToMode();          // "Revert to mode": the Advanced settings
-    bool isAdvancedCustom() const;        // Advanced settings differ from the mode's recipe
-    bool advancedOpen = false;            // saved with the session
+    int  getPresetIndex() const;
+    void selectPreset (int index);         // loads every control from the preset
+    bool isEdited() const;                 // any control differs from the preset
+    void setChoice (const char* id, int v);
 
-    float getMeterAirDb() const noexcept { return engine.meterAirDb.load(); }
-    float getMeterGrDb() const noexcept  { return engine.meterGrDb.load(); }
-    float getMeterOutDb() const noexcept { return engine.meterOutDb.load(); }
-    float getMeterTrigDb() const noexcept { return engine.meterTrigDb.load(); }
-    float getMeterThrDb() const noexcept { return engine.meterThrDb.load(); }
-    void  setTrigger (int t);
-    int   getLatencyMs() const noexcept  { return (int) airlift::Engine::kMaxLookaheadMs; }
+    float getMeterAirDb() const noexcept    { return engine.meterAirDb.load(); }
+    float getMeterSmoothDb() const noexcept { return engine.meterSmoothDb.load(); }
+    float getMeterOutDb() const noexcept    { return engine.meterOutDb.load(); }
+    float getMeterTrigDb() const noexcept   { return engine.meterTrigDb.load(); }
+    float getMeterThrDb() const noexcept    { return engine.meterThrDb.load(); }
+    double getLatencyMs() const noexcept    { return latencyMs.load(); }
+    int   getOversampling() const noexcept  { return osFactor.load(); }
+    double getRate() const noexcept         { return rate.load(); }
+
+    // the live spectrum: the newest input and output (mono) samples, for the editor's FFT
+    static constexpr int kSpecLen = 8192;
+    void copySpectrum (float* in, float* out, int count) const;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void parameterChanged (const juce::String& id, float newValue) override;
     void handleAsyncUpdate() override;
     void setParam (const char* id, float value);
-    void applyAdvanced (const airlift::Mode& m);
-    void applyFront (const airlift::Mode& m);
     float raw (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
 
     airlift::Engine engine;
-    int appliedMode = 0;                  // the mode whose recipe was last loaded (message thread)
+    std::unique_ptr<juce::dsp::Oversampling<float>> os;
+    int osLog2 = 0;
+    int appliedPreset = airlift::kDefaultPreset;   // the preset whose settings were last loaded (message thread)
+    std::atomic<double> latencyMs { 5.0 }, rate { 48000.0 };
+    std::atomic<int> osFactor { 1 };
 
-    juce::AudioBuffer<float> bypassLine;  // keeps bypassed audio time-aligned with the latency
+    juce::AudioBuffer<float> bypassLine;           // keeps bypassed audio time-aligned with the latency
     int bypassPos = 0;
+
+    std::array<float, kSpecLen> specIn {}, specOut {};
+    std::atomic<int> specPos { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AirliftProcessor)
 };

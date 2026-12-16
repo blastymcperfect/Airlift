@@ -1,75 +1,96 @@
 # AIRLIFT by Emersonar
 
-*Manual for version 0.2.0 (test build)*
+*Manual for version 0.3.0 (test build)*
 
-Airlift adds "air". It lifts the quiet top end of a sound (breath, room, shimmer, cymbal decay), then a fast high-frequency limiter catches the loud, harsh peaks (s and t sounds, hat hits, pick attack). You get a big treble lift that sounds thick and bright, not harsh.
+Airlift adds "air". **AIR** lifts the quiet top end of a sound (breath, room, shimmer, cymbal decay) and can add harmonics up there. **SMOOTH** then rounds off and catches the loud, harsh treble (s and t sounds, hat hits, pick attack). You get a big, thick, bright top end that isn't harsh.
 
-It's based on an old studio trick: running vocals through the encode side of a Dolby A noise-reduction unit, which boosts quiet high frequencies far more than loud ones. Airlift models that lift and adds the limiter the original never had.
+It's based on an old studio trick: running vocals through the encode side of a Dolby A noise-reduction unit, which boosts quiet high frequencies far more than loud ones. Airlift models that lift and adds the smoothing the original never had.
 
 ## Quick start
 
-1. Put Airlift on a track or bus.
-2. Pick the **MODE** that matches your source (left-hand list).
+1. Put Airlift on a track or bus. It opens on **Neutral**: like a well-calibrated tape machine, no lift, gentle smoothing.
+2. Pick a preset for your source with the arrows or the dropdown at the top.
 3. Turn **AIR** up until the top end opens up.
 4. If anything gets spitty or harsh, turn **SMOOTH** up.
-5. Use **MIX** to blend with the original and **OUTPUT** to match levels.
+5. Use **MIX** to blend with the original and the **OUTPUT** handle (beside the OUT meter) to match levels. Airlift never turns itself down; that's on purpose, so it never ducks an 808 on your mix bus.
 
-## Modes
+## Presets
 
-Each mode is a recipe tuned for a kind of source. Picking a mode loads its settings and resets the four knobs to its starting points.
-
-| Mode | Use it on | What it does |
+| Preset | Use it on | What it does |
 |---|---|---|
-| Vocal Air | Lead vocals, breathy singers | Lifts breath and shimmer above 8 kHz; limiter tuned for s and t sounds |
-| Vocal Forward | Vocals buried in a dense mix | Lift reaches down to 3 kHz for presence; firmer limiting |
-| Spoken Word | Podcast, voiceover, dialogue | Moderate lift for clarity, strongest de-essing, no saturation |
-| Acoustic Shimmer | Acoustic guitar, piano, strings | Wide, gentle lift; slower limiter keeps the ring |
-| Drum Sparkle | Overheads, drum bus, percussion | Big lift on cymbal decay; very fast limiter for hat and crash hits |
-| Mix Air | Mix bus, mastering | Subtle lift, slow smooth limiting; leave it on all song |
-| Dull Rescue | Dark, old or muffled recordings | Maximum lift; eases off near the noise floor so hiss isn't pumped up |
+| Neutral (default) | Anything | AIR flat, MIX 100%, moderate SMOOTH: tape-style rounding of harsh peaks, nothing else |
+| Vocal Air | Lead vocals, breathy singers | Lifts breath and shimmer above 8 kHz with a little tube; SMOOTH tuned for s and t sounds |
+| Vocal Forward | Vocals buried in a dense mix | Lift reaches down to 3 kHz for presence; firmer smoothing |
+| Spoken Word | Podcast, voiceover, dialogue | Moderate clean lift for clarity; strongest de-essing |
+| Acoustic Shimmer | Acoustic guitar, piano, strings | Wide, gentle lift with tape and exciter; slower smoothing keeps the ring |
+| Drum Sparkle | Overheads, drum bus, percussion | Big lift on cymbal decay with tape; very fast smoothing for hat and crash hits |
+| Mix Air | Mix bus, mastering | Subtle, wide lift; slow, smooth control; leave it on all song |
+| Dull Rescue | Dark, old or muffled recordings | Maximum lift with exciter; eases off near the noise floor so hiss isn't pumped up |
 
-## Front panel
+When you change anything, the dropdown says **edited**. Pick the preset again to go back. Your settings are saved with the session.
+
+## How the big knobs work
+
+**AIR** and **SMOOTH** are macros. Each one scales the ingredients in the box its dotted line leads to. An ingredient's own knob sets how much of it you'd get with the macro at 100%. The arc on each small knob is solid up to where it's actually playing and dashed on to its own setting, and the readout shows the playing amount with "of X%" (its setting) under it. Example: AIR at 60% and Tube at 25% means Tube plays at 15%.
+
+Colors: **coral** = AIR, **blue** = SMOOTH, **cream** = settings the macros don't scale.
+
+## AIR
 
 | Control | What it does |
 |---|---|
-| AIR | How much quiet top end gets lifted. The readout shows the most lift you'll get on quiet material. Loud top end is lifted less. |
-| SMOOTH | How hard harsh treble gets caught. Higher = more taming. It sets the threshold marker on the BRIGHT meter. |
-| MIX | Blend of the original and the processed sound. |
-| OUTPUT | Level trim after processing (-12 to +12 dB). |
-| LISTEN: LIMITER ONLY | Plays only what the limiter is removing. If you hear words or the body of the sound, back SMOOTH off. You should mostly hear "s" sounds and spikes. |
-| Reset to mode defaults | Puts the four knobs back to the mode's starting points. |
+| AIR | How much of the AIR box you get. 0% = no lift, no harmonics. |
+| Lift | The Dolby A-style lift: quiet (or dull) top end is lifted, loud (or already-bright) top end much less. |
+| Tape | Warm, even harmonics added on top. |
+| Tube | Richer, slightly asymmetric harmonics added on top. |
+| Exciter | Bright, sparkly harmonics, good for dark sources. |
+| Lift starts | Where the lift and the added harmonics begin. Lower = more presence, higher = more "air". The coral tick on the spectrum shows it. |
+| Max lift | The most the lift can reach (AIR and Lift at 100%, on quiet material). |
+| Air width | Stereo width of what AIR adds. 100% = as the source. Higher spreads the added air wider without ever pulling the center down. |
+| Shelf | Gentle, Medium or Steep: how the lift rises from its start frequency. |
 
-## Advanced
+Tape, Tube and Exciter stack: use any mix of them.
 
-Click **ADVANCED** to open the mode's hidden settings. Closed, Airlift works the same; nothing is lost.
+## MIX
 
-| Setting | What it does |
+Blend of the original and the processed sound.
+
+## SMOOTH
+
+SMOOTH works in a fixed order: Tape, then Limit, then Calm.
+
+| Control | What it does |
 |---|---|
-| Lift starts | Where the lift begins. Lower = more presence, higher = more "air". |
-| Max lift | The most the quiet top end can be lifted with AIR at 100%. |
-| Limit attack | How fast the limiter grabs a harsh peak. |
-| Limit release | How fast it lets go. Too fast can sound lispy; too slow can dull the next word. |
-| Lookahead | How far ahead the limiter listens, so it can catch peaks before they happen. |
-| Saturation | Soft, density-adding saturation on the top end only. |
-| Detection | Each side: left and right are limited separately. Linked: both sides move together (keeps the stereo image steady). |
-| Shelf shape | Gentle, Medium or Steep: how the lift and the limiter's cut rise from their starting frequency. Steep adds a small bump right at the corner. |
-| Limiter trigger | **Brightness** (default): the limiter reacts to treble that's too loud compared with the body of the sound, so it works the same at any input level, even on quiet, very bright material. **Level**: the limiter reacts to how loud the treble is in absolute terms, so it needs a hotter input. The lift follows the same choice. |
+| SMOOTH | How much of the SMOOTH box you get. |
+| Listen (headphones) | Plays only what SMOOTH is taking away. You should mostly hear "s" sounds and spikes. If you hear words or the body of the sound, back SMOOTH off. |
+| Limit | A fast high-frequency limiter that catches harsh peaks. |
+| Tape | Tape-style rounding of the top end's peaks: gentler than Limit, adds density. |
+| Calm | Broad, gentle resonance control. Only steps in when one treble area pokes out far above its neighbours (a whistling "s", a ringing cymbal), so normally it's invisible. |
+| Attack | How fast Limit grabs a harsh peak. |
+| Release | How fast it lets go. Too fast can sound lispy; too slow can dull the next word. |
+| Lookahead | How far ahead Limit listens, so it can catch peaks before they happen. |
+| Trigger | **Brightness** (default): SMOOTH reacts to treble that's too loud compared with the body of the sound, so it works the same at any input level, even on quiet, very bright material. **Level**: SMOOTH reacts to how loud the treble is in absolute terms, so it needs a hotter input. The lift follows the same choice. |
+| Detect | Each side: left and right are smoothed separately. Linked: both sides move together (keeps the stereo image steady). |
 
-When you change any of these, the panel says **Custom** and shows **Revert to mode**, which puts the mode's recipe back. Your edits are saved with the session.
+## Display and meters
 
-## Meters
+- **Spectrum** (top): the live sound from 500 Hz to 20 kHz. Coral shows where AIR is adding; the tick marks Lift starts.
+- **Strip under it**: a running history of SMOOTH. Taller blue lines = more taken away at that moment.
+- **BRIGHT**: how bright the top end is right now. The marker is where SMOOTH starts acting ("limit" value on the right). In Level mode it reads the treble level in dBFS.
+- **AIR / SMOOTH / OUT** (right): what AIR is adding, what SMOOTH is taking away (dB), and output level. The brass handle beside OUT is **OUTPUT** (−12 to +12 dB).
 
-- **AIR ADDED**: how much lift is being applied right now (dB).
-- **BRIGHT**: how loud the treble is compared with the body of the sound (dB). The blue marker is the limiter's threshold, set by SMOOTH; segments past it light blue, and that's where the limiter acts. In Level mode this meter shows **HF LEVEL** (dBFS) instead.
-- **LIMIT GR**: how much the limiter is cutting the top end (dB).
-- **OUT**: output peak level (dBFS).
+## Settings (gear)
+
+- **Appearance**: Atomic teal or Oxblood.
+- **About**: version, latency and oversampling.
 
 ## Good to know
 
-- Airlift has 5 ms of latency (for the lookahead). Your DAW compensates for it automatically.
-- On an already-bright source, AIR does little: the lift is for the dull parts. The limiter does the taming.
+- Airlift runs at 2 to 4 times your sample rate inside (oversampling), so the saturation and limiting don't add aliasing. Every build is tested for it.
+- Latency is about 6 ms (lookahead plus oversampling; exact figure in Settings). Your DAW compensates for it automatically.
+- On an already-bright source, the lift does little: it's for the dull parts. SMOOTH does the taming.
 - Works in mono and stereo.
 
 ## Sending feedback
 
-Tell Charles which mode, which source, what you expected and what you heard. A screenshot of the window (with ADVANCED open if you changed anything) helps a lot.
+Tell Charles which preset, which source, what you expected and what you heard. A screenshot of the window helps a lot.

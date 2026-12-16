@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
-project(Airlift VERSION 0.2.0)
+project(Airlift VERSION 0.3.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,6 +42,11 @@ juce_add_plugin(Airlift
     VST3_CATEGORIES Fx EQ Dynamics
     AU_MAIN_TYPE kAudioUnitType_Effect)
 
+# fonts (Montserrat, JetBrains Mono: SIL Open Font License) and the Emersonar logo
+juce_add_binary_data(AirliftData SOURCES
+    Resources/Montserrat-Light.ttf Resources/Montserrat-Regular.ttf Resources/Montserrat-SemiBold.ttf Resources/Montserrat-Bold.ttf
+    Resources/JetBrainsMono-Regular.ttf Resources/GN_AM_logos_Emersonar.svg)
+
 target_sources(Airlift PRIVATE
     Source/AirliftDSP.cpp
     Source/PluginProcessor.cpp
@@ -54,7 +59,7 @@ target_compile_definitions(Airlift PUBLIC
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
 target_link_libraries(Airlift
-    PRIVATE juce::juce_audio_utils juce::juce_dsp
+    PRIVATE AirliftData juce::juce_audio_utils juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 # Offline tests: run the engine on test signals and render the plug-in window to PNG
@@ -62,8 +67,8 @@ option(AL_BUILD_TESTS "Build offline test tools" OFF)
 if(AL_BUILD_TESTS)
     juce_add_console_app(AirliftTest PRODUCT_NAME "AirliftTest")
     target_sources(AirliftTest PRIVATE Source/AirliftDSP.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp tests/AirliftTest.cpp)
-    target_compile_definitions(AirliftTest PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Airlift" JUCE_MODAL_LOOPS_PERMITTED=1)
-    target_link_libraries(AirliftTest PRIVATE juce::juce_audio_utils juce::juce_dsp
+    target_compile_definitions(AirliftTest PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Airlift" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(AirliftTest PRIVATE AirliftData juce::juce_audio_utils juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
 endif()
 

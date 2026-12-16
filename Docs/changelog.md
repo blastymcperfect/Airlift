@@ -2,6 +2,25 @@
 
 *by Emersonar*
 
+## 0.3.0
+
+A full redesign. Please read this before testing.
+
+- **New window.** Live spectrum across the top, a running SMOOTH history and the BRIGHT bar under it, AIR / SMOOTH / OUT meters on the right. Resizable (60% to 150%).
+- **Presets** in a dropdown at the top with ◀ ▶ arrows; it shows **edited** when you change anything. The ADVANCED drawer is gone: every control is on the front panel.
+- **New default preset: Neutral.** Like a well-calibrated tape machine: AIR flat, MIX 100%, moderate SMOOTH.
+- **AIR is now a macro** over Lift, Tape, Tube and Exciter. They stack, each with its own amount. New **Air width** control.
+- **SMOOTH is now a macro** over Limit, Tape (peak rounding) and Calm (broad, gentle resonance control that only acts on egregious peaks).
+- Small knobs show where they're actually playing: solid arc to the playing amount, dashed to their own setting, readout "15% of 25%".
+- **OUTPUT** is now a handle on the OUT meter.
+- **Listen** (headphones by SMOOTH) plays what SMOOTH takes away.
+- **Settings** (gear): Atomic teal or Oxblood theme; version, latency and oversampling.
+- **Oversampling**: 4x at 44.1/48 kHz, 2x at 88.2/96 kHz, so saturation and limiting don't alias. Every build now runs an aliasing test.
+- Latency is now about 6 ms (was 5 ms); the DAW compensates automatically.
+- Sessions saved with 0.2.0 open, but won't sound exactly the same: the old Saturation setting is gone (now Tape in AIR and SMOOTH).
+
+What to test: start on Neutral, then each preset on its source. Is the AIR/SMOOTH macro idea clear from the window alone? Does Calm stay out of the way until something really pokes out?
+
 ## 0.2.0
 
 - New **Limiter Trigger** setting in ADVANCED: **Brightness** (new, the default in every mode) or **Level** (how 0.1.0 worked).

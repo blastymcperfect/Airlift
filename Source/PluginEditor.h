@@ -1,51 +1,79 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
 #include "PluginProcessor.h"
 
 namespace airlift::ui
 {
-    namespace col
+    // the two appearances (Settings > Appearance). Coral = what AIR adds, blue = what SMOOTH takes away,
+    // cream = settings that don't scale, brass = knob caps only.
+    struct Theme
     {
-        const juce::Colour bg      { 0xff17181b }, header { 0xff1c1d21 }, side { 0xff1a1b1f }, card { 0xff1f2125 },
-                           cell    { 0xff17181b }, line   { 0xff2c2e33 }, line2 { 0xff3a3d43 }, track { 0xff34373d },
-                           text    { 0xffece9e2 }, dim    { 0xffa8a59d }, soft  { 0xffc9c6be },
-                           amber   { 0xfff2b84b }, blue   { 0xff8fc1ee }, segOff { 0xff2a2c31 }, ink { 0xff17181b };
-    }
+        juce::String name;
+        juce::Colour bg, top1, top2, toptext, topline, topwell, topacc, chromeA, chromeB,
+                     panel1, panel2, line, line2, hi, well, track, text, soft, dim, air, smooth, ink, face, pointer,
+                     glass, glass2, grid, gdim, gspec, gline;
+    };
+    const Theme& theme (int index);
+    inline constexpr int kNumThemes = 2;
 
-    struct AirLookAndFeel : juce::LookAndFeel_V4
+    struct Fonts
     {
-        AirLookAndFeel();
+        static juce::Font light (float h), regular (float h), semibold (float h), bold (float h), mono (float h);
+    };
+
+    struct LookAndFeel : juce::LookAndFeel_V4
+    {
+        const Theme* t = &theme (0);
         void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
-        void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float, float,
-                               juce::Slider::SliderStyle, juce::Slider&) override;
+        void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&) override;
         void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
         void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
-        juce::Font getTextButtonFont (juce::TextButton&, int) override;
         void drawComboBox (juce::Graphics&, int w, int h, bool down, int, int, int, int, juce::ComboBox&) override;
+        void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
         juce::Font getComboBoxFont (juce::ComboBox&) override;
+        juce::Font getPopupMenuFont() override;
+        void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
+        void applyTheme();
     };
 
-    // one mode in the left-hand list
-    struct ModeButton : juce::Button
+    // the live spectrum, the SMOOTH history strip and the BRIGHT bar (the top card)
+    class Spectrum : public juce::Component, private juce::Timer
     {
-        ModeButton (const juce::String& n, const juce::String& s) : juce::Button (n), source (s) {}
-        void paintButton (juce::Graphics&, bool over, bool down) override;
-        juce::String source;
+    public:
+        explicit Spectrum (AirliftProcessor&);
+        void paint (juce::Graphics&) override;
+        const Theme* t = &theme (0);
+    private:
+        void timerCallback() override;
+        AirliftProcessor& proc;
+        static constexpr int kOrder = 12, kSize = 1 << kOrder, kPoints = 300;
+        juce::dsp::FFT fft { kOrder };
+        juce::dsp::WindowingFunction<float> window { (size_t) kSize, juce::dsp::WindowingFunction<float>::hann };
+        std::array<float, kSize * 2> bufIn {}, bufOut {};
+        std::array<float, kPoints> curIn {}, curOut {};
+        std::array<float, 260> history {};
+        int histPos = 0;
+        float bright = -100, thr = 0;
+        bool hasData = false;
+        void analyse (std::array<float, kSize * 2>& buf, std::array<float, kPoints>& cur);
     };
 
-    // one Advanced setting: label, value and its control
-    struct AdvancedCell : juce::Component
+    // the meter column: AIR added, SMOOTH taken away, OUT, with the OUTPUT trim as a handle beside OUT
+    class Meters : public juce::Component, private juce::Timer
     {
-        AdvancedCell (juce::AudioProcessorValueTreeState&, const char* paramId, const juce::String& label, bool isChoice);
+    public:
+        explicit Meters (AirliftProcessor&);
         void paint (juce::Graphics&) override;
         void resized() override;
-        juce::RangedAudioParameter* param;
-        juce::String label;
-        juce::Slider slider;
-        juce::ComboBox combo;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sAtt;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cAtt;
-        bool choice;
+        const Theme* t = &theme (0);
+        juce::Slider trim;
+    private:
+        void timerCallback() override;
+        AirliftProcessor& proc;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
+        float mAir = 0, mSm = 0, mOut = -100;
+        juce::Rectangle<int> bars[3];
     };
 }
 
@@ -54,38 +82,57 @@ class AirliftEditor : public juce::AudioProcessorEditor, private juce::Timer
 public:
     explicit AirliftEditor (AirliftProcessor&);
     ~AirliftEditor() override;
-
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int kW = 980, kClosedH = 660, kOpenH = 912;
+    static constexpr int kW = 1250, kH = 720;
+
+    void setThemeIndex (int i);
+    int  getThemeIndex() const { return themeIndex; }
 
 private:
     void timerCallback() override;
-    void setAdvancedOpen (bool open);
-    juce::Rectangle<int> mainArea() const;
-    juce::Rectangle<int> cardArea() const;
-    juce::Rectangle<int> knobCard (int i) const;
-    juce::Rectangle<int> meterArea() const;
+    void openSettings();
+    void stepPreset (int dir);
 
     AirliftProcessor& proc;
-    airlift::ui::AirLookAndFeel laf;
+    airlift::ui::LookAndFeel laf;
+    int themeIndex = 0;
 
-    juce::OwnedArray<airlift::ui::ModeButton> modeButtons;
+    struct Content : juce::Component
+    {
+        explicit Content (AirliftEditor& e) : ed (e) {}
+        void paint (juce::Graphics&) override;
+        void paintOverChildren (juce::Graphics&) override;
+        void resized() override;
+        AirliftEditor& ed;
+    } content { *this };
 
-    struct Knob { juce::Slider slider; std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att; juce::String id, label, hint; juce::Colour colour; };
-    Knob knobs[4];
+    // header
+    juce::TextButton prevButton, nextButton, gearButton;
+    juce::ComboBox presetBox;
 
-    juce::TextButton advancedButton { "ADVANCED" }, revertButton { "Revert to mode" },
-                     listenButton { "LISTEN: LIMITER ONLY" }, resetButton { "Reset to mode defaults" };
+    airlift::ui::Spectrum spectrum;
+    airlift::ui::Meters meters;
+
+    struct Knob
+    {
+        juce::Slider s;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
+        const char* id = nullptr; juce::String label; const char* macro = nullptr; bool big = false; int role = 0;   // role 0 cream, 1 air, 2 smooth
+    };
+    juce::OwnedArray<Knob> knobs;
+    Knob* addKnob (const char* id, const juce::String& label, bool big, int role, const char* macro = nullptr);
+    Knob *kAir = nullptr, *kSmooth = nullptr, *kMix = nullptr;
+
+    juce::ComboBox shelfBox, detectBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> shelfAtt, detectAtt;
+    juce::TextButton trigButtons[2] { juce::TextButton ("Brightness"), juce::TextButton ("Level") };
+    juce::TextButton listenButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
-    juce::OwnedArray<airlift::ui::AdvancedCell> cells;
-    juce::TextButton triggerButtons[2] { juce::TextButton ("Brightness"), juce::TextButton ("Level") };
-    float mTrig = -100, mThr = 0;
 
-    float mAir = 0, mGr = 0, mOut = -100;   // smoothed meter readings
-    int shownMode = -1;
-    bool shownCustom = false;
+    std::unique_ptr<juce::PropertiesFile> settingsFile;
+    int shownPreset = -1; bool shownEdited = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AirliftEditor)
 };
