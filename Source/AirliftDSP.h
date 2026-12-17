@@ -60,6 +60,12 @@ namespace airlift
         void reset();
         void process (juce::AudioBuffer<float>& buffer, const Settings& s);
         int  getLatencySamples() const noexcept { return latency; }
+        // display taps for the spectrum, one mono sample per host sample, all time-aligned:
+        // the input, the sound after AIR (before SMOOTH), and the output. Filled by every process() call.
+        const float* getTapDry() const noexcept { return tapDry.data(); }
+        const float* getTapMid() const noexcept { return tapMid.data(); }
+        const float* getTapOut() const noexcept { return tapOut.data(); }
+        int getTapCount() const noexcept { return tapCount; }
 
         // meters, written by the audio thread
         std::atomic<float> meterAirDb { 0 }, meterSmoothDb { 0 }, meterOutDb { -100 };
@@ -94,5 +100,7 @@ namespace airlift
         std::vector<Chan> ch;
         float smMix = 1, smOut = 1, gTape = 0, gTube = 0, gExc = 0;
         bool first = true;
+        std::vector<float> tapDry, tapMid, tapOut;
+        int tapCount = 0, tapPhase = 0;
     };
 }

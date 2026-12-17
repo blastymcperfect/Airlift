@@ -1,6 +1,6 @@
 # AIRLIFT by Emersonar
 
-*Manual for version 0.3.0 (test build)*
+*Manual for version 0.3.1 (test build)*
 
 Airlift adds "air". **AIR** lifts the quiet top end of a sound (breath, room, shimmer, cymbal decay) and can add harmonics up there. **SMOOTH** then rounds off and catches the loud, harsh treble (s and t sounds, hat hits, pick attack). You get a big, thick, bright top end that isn't harsh.
 
@@ -74,14 +74,17 @@ SMOOTH works in a fixed order: Tape, then Limit, then Calm.
 
 ## Display and meters
 
-- **Spectrum** (top): the live sound from 500 Hz to 20 kHz. Coral shows where AIR is adding; the tick marks Lift starts.
+- **Spectrum** (top): the live top end, 2 to 20 kHz (or 1 to 20 kHz, see Settings). The white line is the output. **Coral** is what AIR added; **blue**, above the white line, is what SMOOTH took away, with a thin blue edge where the top end would have been. It's tuned for treble: short, fast snapshots so every "s" and hat hit shows at its real height.
+- **Coral triangle** under the spectrum: Lift starts. Drag it left or right to move Lift starts; double-click to go back to the preset's value.
 - **Strip under it**: a running history of SMOOTH. Taller blue lines = more taken away at that moment.
-- **BRIGHT**: how bright the top end is right now. The marker is where SMOOTH starts acting ("limit" value on the right). In Level mode it reads the treble level in dBFS.
+- **BRIGHT**: how bright the top end is right now. The blue marker is where SMOOTH starts acting ("limit" value on the right). Drag it to set the Limit amount; double-click to go back to the preset's value. In Level mode it reads the treble level in dBFS.
 - **AIR / SMOOTH / OUT** (right): what AIR is adding, what SMOOTH is taking away (dB), and output level. The brass handle beside OUT is **OUTPUT** (−12 to +12 dB).
 
 ## Settings (gear)
 
 - **Appearance**: Atomic teal or Oxblood.
+- **Spectrum Range**: Focused (2 to 20 kHz, default) or Wide (1 to 20 kHz, for a Lift starts below 2 kHz).
+- **Spectrum Speed**: Fast, Normal (default) or Slow: how quickly the display falls back after a peak.
 - **About**: version, latency and oversampling.
 
 ## Good to know

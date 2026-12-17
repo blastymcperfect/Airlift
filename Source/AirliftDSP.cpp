@@ -92,9 +92,11 @@ namespace airlift
     bool Biquad::stateIsFinite() const { return emsr::isFinite (z1) && emsr::isFinite (z2); }
 
     // ---------------------------------------------------------------- Engine
-    void Engine::prepare (double sampleRate, int, int numChannels)
+    void Engine::prepare (double sampleRate, int maxBlock, int numChannels)
     {
         sr = sampleRate > 0 ? sampleRate : 192000.0;
+        for (auto* v : { &tapDry, &tapMid, &tapOut }) v->assign ((size_t) std::max (1, maxBlock) + 1, 0.0f);
+        tapCount = 0; tapPhase = 0;
         latency = (int) std::lround (kLookaheadMs * 0.001 * sr);
         lineLen = latency + 1;
         ch.assign ((size_t) std::max (1, numChannels), Chan{});
@@ -122,6 +124,9 @@ namespace airlift
         const int nc = std::min (std::min (buffer.getNumChannels(), (int) ch.size()), 2);
         const int n = buffer.getNumSamples();
         if (nc <= 0 || n <= 0) return;
+        tapCount = 0;
+        const int tapFactor = std::max (1, (int) std::lround (sr / std::max (8000.0, in.baseRate)));
+        const int tapCap = (int) tapDry.size();
 
         // ---- every setting clamped inside the DSP (audio safety) ----
         const float audibleTop = (float) std::min (0.45 * in.baseRate, 0.45 * sr);
@@ -311,6 +316,7 @@ namespace airlift
 
             // ---- 5. SMOOTH: Tape -> Limit -> Calm, then MIX / OUTPUT / LISTEN ----
             smMix = mixT + sm * (smMix - mixT); smOut = outT + sm * (smOut - outT);
+            float tD = 0, tM = 0, tO = 0;
             for (int c = 0; c < nc; ++c)
             {
                 auto& C = ch[(size_t) c];
@@ -349,11 +355,24 @@ namespace airlift
 
                 const float out = in.listen ? (wetD[c] - w3) : (dryD[c] * (1.0f - smMix) + w3 * smMix) * smOut;
                 data[c][i] = out;
+                tD += dryD[c] * smOut; tM += (dryD[c] * (1.0f - smMix) + wetD[c] * smMix) * smOut; tO += out;
                 blockPeak = std::max (blockPeak, std::abs (out));
                 const double md = C.mDry.process (dryD[c]), mw = C.mWet.process (wetD[c]), ms = C.mWetS.process (wetD[c]), mo = C.mOut.process (w3);
                 eDry += md * md; eWet += mw * mw; eWetS += ms * ms; eOut += mo * mo;
             }
 
+            if (++tapPhase >= tapFactor)
+            {
+                tapPhase = 0;
+                if (tapCount < tapCap)
+                {
+                    const float k = 1.0f / (float) nc;
+                    tapDry[(size_t) tapCount] = emsr::isFinite (tD) ? tD * k : 0.0f;
+                    tapMid[(size_t) tapCount] = emsr::isFinite (tM) ? tM * k : 0.0f;
+                    tapOut[(size_t) tapCount] = emsr::isFinite (tO) ? tO * k : 0.0f;
+                    ++tapCount;
+                }
+            }
             if (++writePos >= lineLen) writePos = 0;
             if (++counter >= kUpdate) counter = 0;
         }

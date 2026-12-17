@@ -2,6 +2,15 @@
 
 *by Emersonar*
 
+## 0.3.1
+
+- **Spectrum now shows what SMOOTH takes away** in blue, above the white output line, as well as what AIR adds in coral. (Before, AIR's additions and SMOOTH's cuts in the same place cancelled out on screen.)
+- **Spectrum tuned for treble:** short (about 21 ms) snapshots, every moment analysed, peaks held between frames. Harsh "s" sounds and hat hits now show at their real height.
+- **Focused range:** 2 to 20 kHz by default, where Airlift works. Settings has Wide (1 to 20 kHz).
+- **Drag the markers:** the coral Lift starts triangle on the spectrum, and the blue limit marker on the BRIGHT bar (sets Limit). Double-click either to go back to the preset's value.
+- **Settings:** new Spectrum Range and Speed (Fast / Normal / Slow).
+- No change to the sound.
+
 ## 0.3.0
 
 A full redesign. Please read this before testing.

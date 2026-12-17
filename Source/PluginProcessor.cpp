@@ -109,13 +109,6 @@ void AirliftProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c)
         buffer.clear (c, 0, buffer.getNumSamples());
 
-    const int n = buffer.getNumSamples(), nc = buffer.getNumChannels();
-    int pos = specPos.load (std::memory_order_relaxed);
-    for (int i = 0; i < n; ++i)
-    {
-        float m = 0; for (int c = 0; c < nc; ++c) m += buffer.getSample (c, i);
-        specIn[(size_t) ((pos + i) & (kSpecLen - 1))] = emsr::isFinite (m) ? m / (float) jmax (1, nc) : 0.0f;
-    }
 
     airlift::Settings s;
     s.air = raw (ParamIDs::air) / 100.0f;           s.lift = raw (ParamIDs::airLift) / 100.0f;
@@ -144,22 +137,27 @@ void AirliftProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     }
     else engine.process (buffer, s);
 
-    for (int i = 0; i < n; ++i)
+    // spectrum feed: the engine's aligned taps (input, after AIR, output), one per host sample
     {
-        float m = 0; for (int c = 0; c < nc; ++c) m += buffer.getSample (c, i);
-        specOut[(size_t) ((pos + i) & (kSpecLen - 1))] = emsr::isFinite (m) ? m / (float) jmax (1, nc) : 0.0f;
+        const juce::int64 w = specWritten.load (std::memory_order_relaxed);
+        const int cnt = engine.getTapCount();
+        const float* td = engine.getTapDry(); const float* tm = engine.getTapMid(); const float* to = engine.getTapOut();
+        for (int i = 0; i < cnt; ++i)
+        {
+            const size_t k = (size_t) ((w + i) & (kSpecLen - 1));
+            specIn[k] = td[i]; specMid[k] = tm[i]; specOut[k] = to[i];
+        }
+        specWritten.store (w + cnt, std::memory_order_release);
     }
-    specPos.store ((pos + n) & (kSpecLen - 1), std::memory_order_release);
 }
 
-void AirliftProcessor::copySpectrum (float* in, float* out, int count) const
+void AirliftProcessor::copySpectrum (juce::int64 end, float* in, float* mid, float* out, int count) const
 {
     count = jmin (count, kSpecLen);
-    const int end = specPos.load (std::memory_order_acquire);
     for (int i = 0; i < count; ++i)
     {
-        const int k = (end - count + i + kSpecLen) & (kSpecLen - 1);
-        in[i] = specIn[(size_t) k]; out[i] = specOut[(size_t) k];
+        const size_t k = (size_t) ((end - count + i) & (kSpecLen - 1));
+        in[i] = specIn[k]; mid[i] = specMid[k]; out[i] = specOut[k];
     }
 }
 

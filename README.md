@@ -2,7 +2,7 @@
 
 A modeled Dolby A-style "air" lift driven into a high-frequency limiter: a big treble lift on quiet top end, with harsh HF peaks caught, for a thicker, brighter, not-harsh sound.
 
-## Controls (v0.3.0)
+## Controls (v0.3.1)
 - **Presets** (8, Neutral first and default): Neutral, Vocal Air, Vocal Forward, Spoken Word, Acoustic Shimmer, Drum Sparkle, Mix Air, Dull Rescue. Dropdown with arrows, shows "edited".
 - **AIR** macro over Lift / Tape / Tube / Exciter, plus Lift starts, Max lift, Air width, Shelf
 - **MIX**

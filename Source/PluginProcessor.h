@@ -82,9 +82,11 @@ public:
     int   getOversampling() const noexcept  { return osFactor.load(); }
     double getRate() const noexcept         { return rate.load(); }
 
-    // the live spectrum: the newest input and output (mono) samples, for the editor's FFT
-    static constexpr int kSpecLen = 8192;
-    void copySpectrum (float* in, float* out, int count) const;
+    // the live spectrum: input, after AIR (before SMOOTH) and output, mono and time-aligned, for the editor's FFT.
+    // getSpecWritten() counts every sample ever written; copySpectrum copies the window that ends at `end`.
+    static constexpr int kSpecLen = 16384;
+    juce::int64 getSpecWritten() const noexcept { return specWritten.load (std::memory_order_acquire); }
+    void copySpectrum (juce::int64 end, float* in, float* mid, float* out, int count) const;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -103,8 +105,8 @@ private:
     juce::AudioBuffer<float> bypassLine;           // keeps bypassed audio time-aligned with the latency
     int bypassPos = 0;
 
-    std::array<float, kSpecLen> specIn {}, specOut {};
-    std::atomic<int> specPos { 0 };
+    std::array<float, kSpecLen> specIn {}, specMid {}, specOut {};
+    std::atomic<juce::int64> specWritten { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AirliftProcessor)
 };

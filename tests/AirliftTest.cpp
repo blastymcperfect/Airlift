@@ -210,7 +210,18 @@ int main (int argc, char* argv[])
         {
             std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
             dynamic_cast<AirliftEditor*> (ed.get())->setThemeIndex (th);
-            for (int t = 0; t < 24; ++t) { auto fresh = sig; run (p, fresh, bs); pump (40); }   // fresh audio each pass
+            // play it in real time, as a DAW would (1/60 s at a time), and stop just after a harsh burst
+            const int chunk = (int) (sr / 60.0);
+            for (int pass = 0; pass < 3; ++pass)
+            {
+                auto fresh = sig;
+                const int stop = pass < 2 ? fresh.getNumSamples() : (int) (0.57 * sr);
+                for (int pos = 0; pos + chunk <= stop; pos += chunk)
+                {
+                    juce::AudioBuffer<float> part (fresh.getArrayOfWritePointers(), 2, pos, chunk);
+                    run (p, part, bs); pump (16);
+                }
+            }
             auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
             juce::File f = outDir.getChildFile (th == 0 ? "window-teal.png" : "window-oxblood.png"); f.deleteFile();
             juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);

@@ -249,41 +249,181 @@ void airlift::ui::LookAndFeel::drawPopupMenuBackground (Graphics& g, int w, int 
 }
 
 // ================================================================ spectrum
-Spectrum::Spectrum (AirliftProcessor& p) : proc (p) { startTimerHz (30); setOpaque (false); }
-
-void Spectrum::analyse (std::array<float, kSize * 2>& buf, std::array<float, kPoints>& cur)
+Spectrum::Spectrum (AirliftProcessor& p) : proc (p)
 {
-    window.multiplyWithWindowingTable (buf.data(), (size_t) kSize);
-    fft.performFrequencyOnlyForwardTransform (buf.data());
+    setOpaque (false);
+    holdIn.fill (-200.0f); holdMid.fill (-200.0f); holdOut.fill (-200.0f);
+    curIn.fill (-120.0f); curMid.fill (-120.0f); curOut.fill (-120.0f);
+    startTimerHz (60);
+}
+Spectrum::~Spectrum() { stopTimer(); }
+
+float Spectrum::fHi() const { return (float) jmin (20000.0, 0.47 * jmax (8000.0, proc.getRate())); }
+
+void Spectrum::configure (double rate)
+{
+    // about a 21 ms window at any rate: 1024 at 44.1/48 kHz, 2048 at 88.2/96, 4096 at 176.4/192.
+    // Short enough to catch an "s" or a hat hit at its real height, fine enough (about 47 Hz) to resolve 1/12 octave from 1 kHz up.
+    order = rate < 60000.0 ? 10 : (rate < 120000.0 ? 11 : 12);
+    size = 1 << order; hop = size / 4;   // 75% overlap: every moment of audio lands near a window's centre
+    fft = std::make_unique<dsp::FFT> (order);
+    win.assign ((size_t) size, 0.0f);
+    for (int i = 0; i < size; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * (float) i / (float) size);
+    shownRate = rate;
+    done = proc.getSpecWritten();
+}
+
+void Spectrum::analyse (const float* src, std::array<float, kPoints>& hold)
+{
+    std::fill (buf.begin(), buf.end(), 0.0f);
+    for (int i = 0; i < size; ++i) buf[(size_t) i] = src[i] * win[(size_t) i];
+    fft->performFrequencyOnlyForwardTransform (buf.data());
     const double sr = jmax (8000.0, proc.getRate());
-    const float norm = 2.0f / (float) kSize * 2.0f;   // full-scale sine reads about 0 dB (Hann window gain compensated)
+    const float norm = Decibels::gainToDecibels (4.0f / (float) size);   // full-scale sine reads about 0 dB (Hann gain compensated)
+    const double lo = fLo(), ratio = fHi() / lo;
     for (int k = 0; k < kPoints; ++k)
     {
-        // 1/12-octave average around each display frequency, 500 Hz .. 20 kHz
-        const double f = 500.0 * std::pow (40.0, (double) k / (kPoints - 1));
-        const double lo = f * std::pow (2.0, -1.0 / 24.0), hi = f * std::pow (2.0, 1.0 / 24.0);
-        int b0 = (int) std::floor (lo / sr * kSize), b1 = (int) std::ceil (hi / sr * kSize);
-        b0 = jlimit (1, kSize / 2 - 1, b0); b1 = jlimit (b0 + 1, kSize / 2, b1);
-        double e = 0; for (int b = b0; b < b1; ++b) e += (double) buf[(size_t) b] * buf[(size_t) b];
-        const float db = (float) (10.0 * std::log10 (e / (b1 - b0) + 1.0e-20)) + Decibels::gainToDecibels (norm);
-        float& c = cur[(size_t) k];
-        c = hasData ? (db > c ? c + (db - c) * 0.6f : c + (db - c) * 0.15f) : db;
+        // 1/12-octave average around each display frequency
+        const double f = lo * std::pow (ratio, (double) k / (kPoints - 1));
+        const double f0 = f * std::pow (2.0, -1.0 / 24.0), f1 = f * std::pow (2.0, 1.0 / 24.0);
+        int b0 = (int) std::floor (f0 / sr * size), b1 = (int) std::ceil (f1 / sr * size);
+        b0 = jlimit (1, size / 2 - 1, b0); b1 = jlimit (b0 + 1, size / 2, b1);
+        double e = 0; for (int bn = b0; bn < b1; ++bn) e += (double) buf[(size_t) bn] * buf[(size_t) bn];
+        const float db = (float) (10.0 * std::log10 (e / (b1 - b0) + 1.0e-20)) + norm;
+        hold[(size_t) k] = jmax (hold[(size_t) k], db);
     }
 }
 
 void Spectrum::timerCallback()
 {
-    std::array<float, kSize> a, b;
-    proc.copySpectrum (a.data(), b.data(), kSize);
-    std::fill (bufIn.begin(), bufIn.end(), 0.0f); std::fill (bufOut.begin(), bufOut.end(), 0.0f);
-    std::copy (a.begin(), a.end(), bufIn.begin()); std::copy (b.begin(), b.end(), bufOut.begin());
-    analyse (bufIn, curIn); analyse (bufOut, curOut);
-    hasData = true;
-    history[(size_t) histPos] = proc.getMeterSmoothDb();
-    histPos = (histPos + 1) % (int) history.size();
-    bright = bright < proc.getMeterTrigDb() ? proc.getMeterTrigDb() : bright + (proc.getMeterTrigDb() - bright) * 0.15f;
+    const double rate = jmax (8000.0, proc.getRate());
+    if (fft == nullptr || rate != shownRate) configure (rate);
+
+    // analyse every hop written since the last frame, holding each band's peak
+    const juce::int64 written = proc.getSpecWritten();
+    if (written - done > AirliftProcessor::kSpecLen - size - 4096) done = written - (AirliftProcessor::kSpecLen - size - 4096);   // fell behind (window hidden): catch up
+    int hops = 0;
+    while (done + hop <= written && hops < 64)
+    {
+        done += hop; ++hops;
+        if (done < size) continue;
+        proc.copySpectrum (done, a.data(), b.data(), c.data(), size);
+        analyse (a.data(), holdIn); analyse (b.data(), holdMid); analyse (c.data(), holdOut);
+    }
+
+    // ballistics: rise at once to the held peak, then fall at a fixed rate
+    const double now = Time::getMillisecondCounterHiRes();
+    const float dt = lastMs > 0 ? (float) jlimit (0.0, 0.25, (now - lastMs) * 0.001) : 1.0f / 60.0f;
+    lastMs = now;
+    const float fall = (speedMode == 0 ? 60.0f : (speedMode == 1 ? 30.0f : 12.0f)) * dt;
+    const float rise = speedMode == 2 ? 0.5f : 1.0f;
+    if (hops > 0)
+    {
+        for (auto [hold, cur] : { std::pair<std::array<float, kPoints>*, std::array<float, kPoints>*> { &holdIn, &curIn }, { &holdMid, &curMid }, { &holdOut, &curOut } })
+            for (int k = 0; k < kPoints; ++k)
+            {
+                float& cv = (*cur)[(size_t) k]; const float h = (*hold)[(size_t) k];
+                if (! hasData) cv = h;
+                else cv = h > cv ? cv + (h - cv) * rise : jmax (h, cv - fall);
+                (*hold)[(size_t) k] = -200.0f;
+            }
+        hasData = true;
+    }
+
+    if ((++histPos % 2) == 0)   // the history strip keeps its ~9 s span at 30 steps a second
+    {
+        const int hp = (histPos / 2) % (int) history.size();
+        history[(size_t) hp] = proc.getMeterSmoothDb();
+    }
+    bright = bright < proc.getMeterTrigDb() ? proc.getMeterTrigDb() : bright + (proc.getMeterTrigDb() - bright) * 0.08f;
     thr = proc.getMeterThrDb();
     repaint();
+}
+
+Rectangle<float> Spectrum::plot() const
+{
+    const auto b = getLocalBounds().toFloat();
+    const Rectangle<float> spec (b.getX(), b.getY(), b.getWidth(), 132.0f);
+    return { spec.getX() + 12.0f, spec.getY() + 10.0f, spec.getWidth() - 24.0f, spec.getHeight() - 30.0f };
+}
+
+Rectangle<float> Spectrum::limitTrack() const
+{
+    const auto b = getLocalBounds().toFloat();
+    const Rectangle<float> brightRow (b.getX(), 132.0f + 8.0f + 34.0f + 8.0f, b.getWidth(), 14.0f);
+    return { brightRow.getX() + 88.0f, brightRow.getCentreY() - 3.0f, brightRow.getWidth() - 88.0f - 120.0f, 6.0f };
+}
+
+RangedAudioParameter* Spectrum::param (Handle h) const
+{
+    return proc.apvts.getParameter (h == lift ? ParamIDs::liftHz : ParamIDs::smLimit);
+}
+
+Spectrum::Handle Spectrum::hit (Point<float> p) const
+{
+    const auto pl = plot();
+    const float lh = jlimit (fLo(), fHi(), proc.apvts.getRawParameterValue (ParamIDs::liftHz)->load());
+    const float lx = pl.getX() + pl.getWidth() * (float) (std::log (lh / fLo()) / std::log (fHi() / fLo()));
+    if (std::abs (p.x - lx) < 8.0f && p.y > pl.getY() && p.y < pl.getBottom() + 18.0f) return lift;
+    const bool br = proc.apvts.getRawParameterValue (ParamIDs::trigger)->load() < 0.5f;
+    const float lo = br ? -30.0f : -48.0f, hi = br ? 12.0f : 0.0f;
+    const auto tr = limitTrack();
+    const float tx = tr.getX() + tr.getWidth() * jlimit (0.0f, 1.0f, (thr - lo) / (hi - lo));
+    if (std::abs (p.x - tx) < 8.0f && std::abs (p.y - tr.getCentreY()) < 12.0f
+        && proc.apvts.getRawParameterValue (ParamIDs::smooth)->load() > 0.5f) return limit;
+    return none;
+}
+
+void Spectrum::dragTo (float x)
+{
+    if (dragging == lift)
+    {
+        const auto pl = plot();
+        const float frac = jlimit (0.0f, 1.0f, (x - pl.getX()) / pl.getWidth());
+        const float f = fLo() * std::pow (fHi() / fLo(), frac);
+        auto* p = param (lift); p->setValueNotifyingHost (p->convertTo0to1 (jlimit (1000.0f, 16000.0f, f)));
+    }
+    else if (dragging == limit)
+    {
+        // the marker is the limit: threshold = base - 24 x (SMOOTH x Limit), so dragging it sets the Limit amount
+        const bool br = proc.apvts.getRawParameterValue (ParamIDs::trigger)->load() < 0.5f;
+        const float lo = br ? -30.0f : -48.0f, hi = br ? 12.0f : 0.0f, base = br ? 6.0f : -8.0f;
+        const auto tr = limitTrack();
+        const float target = lo + (hi - lo) * jlimit (0.0f, 1.0f, (x - tr.getX()) / tr.getWidth());
+        const float sm = proc.apvts.getRawParameterValue (ParamIDs::smooth)->load() / 100.0f;
+        if (sm < 0.005f) return;
+        const float lim = jlimit (0.0f, 100.0f, 100.0f * (base - target) / (24.0f * sm));
+        auto* p = param (limit); p->setValueNotifyingHost (p->convertTo0to1 (lim));
+    }
+}
+
+void Spectrum::mouseMove (const MouseEvent& e)
+{
+    const auto h = hit (e.position);
+    if (h != hover) { hover = h; setMouseCursor (h == none ? MouseCursor::NormalCursor : MouseCursor::LeftRightResizeCursor); repaint(); }
+}
+void Spectrum::mouseExit (const MouseEvent&) { if (dragging == none && hover != none) { hover = none; setMouseCursor (MouseCursor::NormalCursor); repaint(); } }
+void Spectrum::mouseDown (const MouseEvent& e)
+{
+    dragging = hit (e.position);
+    if (dragging != none) { param (dragging)->beginChangeGesture(); dragTo (e.position.x); }
+}
+void Spectrum::mouseDrag (const MouseEvent& e) { if (dragging != none) dragTo (e.position.x); }
+void Spectrum::mouseUp (const MouseEvent&)
+{
+    if (dragging != none) param (dragging)->endChangeGesture();
+    dragging = none; repaint();
+}
+void Spectrum::mouseDoubleClick (const MouseEvent& e)
+{
+    // double-click a handle: back to the current preset's value
+    const auto h = hit (e.position);
+    if (h == none) return;
+    const auto& pr = airlift::kPresets[jlimit (0, airlift::kNumPresets - 1, proc.getPresetIndex())];
+    auto* p = param (h);
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (p->convertTo0to1 (h == lift ? pr.liftHz : pr.limit));
+    p->endChangeGesture();
 }
 
 void Spectrum::paint (Graphics& g)
@@ -294,63 +434,118 @@ void Spectrum::paint (Graphics& g)
 
     g.setGradientFill (ColourGradient (t->glass2, 0, spec.getY(), t->glass, 0, spec.getBottom(), false));
     g.fillRoundedRectangle (spec, 12.0f);
-    const float plotL = spec.getX() + 12.0f, plotR = spec.getRight() - 12.0f, plotB = spec.getBottom() - 20.0f, plotT = spec.getY() + 10.0f;
-    auto fx = [&] (double f) { return plotL + (plotR - plotL) * (float) (std::log10 (f / 500.0) / std::log10 (40.0)); };
+    const auto pl = plot();
+    const float plotL = pl.getX(), plotR = pl.getRight(), plotB = pl.getBottom(), plotT = pl.getY();
+    const double lo = fLo(), hi = fHi();
+    auto fx = [&] (double f) { return plotL + (plotR - plotL) * (float) (std::log (f / lo) / std::log (hi / lo)); };
     auto fy = [&] (float db) { return jlimit (plotT, plotB, plotT + (plotB - plotT) * (-6.0f - db) / 84.0f); };   // -6 .. -90 dBFS
+    auto px = [&] (int k) { return plotL + (plotR - plotL) * (float) k / (kPoints - 1); };
 
-    for (auto [f, l] : { std::pair<double, const char*> { 500, "500" }, { 1000, "1k" }, { 2000, "2k" }, { 5000, "5k" }, { 10000, "10k" }, { 20000, "20k" } })
+    struct Tick { double f; const char* l; };
+    for (auto tk : { Tick { 1000, "1k" }, Tick { 2000, "2k" }, Tick { 3000, "3k" }, Tick { 5000, "5k" }, Tick { 7000, "7k" }, Tick { 10000, "10k" }, Tick { 15000, "15k" }, Tick { 20000, "20k" } })
     {
-        const float x = fx (f);
+        if (tk.f < lo - 1.0 || tk.f > hi + 1.0) continue;
+        const float x = fx (tk.f);
+        const bool last = tk.f > hi * 0.9;
         g.setColour (t->grid); g.fillRect (x, plotT, 1.0f, plotB - plotT);
         g.setColour (t->gdim); g.setFont (Fonts::mono (9.0f));
-        g.drawText (l, Rectangle<float> (f >= 20000 ? x - 40.0f : x + 4.0f, plotB + 4.0f, 36.0f, 12.0f), f >= 20000 ? Justification::centredRight : Justification::centredLeft);
+        g.drawText (tk.l, Rectangle<float> (last ? x - 40.0f : x + 4.0f, plotB + 4.0f, 36.0f, 12.0f), last ? Justification::centredRight : Justification::centredLeft);
     }
-    // where the lift starts: a quiet coral tick on the axis
-    const float lx = fx (proc.apvts.getRawParameterValue (ParamIDs::liftHz)->load());
-    g.setColour (t->air); g.fillRect (lx - 1.0f, plotB - 4.0f, 2.0f, 8.0f);
 
     if (hasData)
     {
-        Path pin, pout;
+        Path pin;
         pin.startNewSubPath (plotL, plotB);
-        for (int k = 0; k < kPoints; ++k) pin.lineTo (plotL + (plotR - plotL) * (float) k / (kPoints - 1), fy (curIn[(size_t) k]));
+        for (int k = 0; k < kPoints; ++k) pin.lineTo (px (k), fy (curIn[(size_t) k]));
         pin.lineTo (plotR, plotB); pin.closeSubPath();
         g.setColour (t->gspec.withAlpha (0.55f)); g.fillPath (pin);
-        // the difference: coral where AIR added, blue where SMOOTH took away
-        for (int k = 0; k < kPoints - 1; ++k)
+
+        // one filled shape per stretch where `high` is above `low` (no seams between slices)
+        auto band = [&] (const std::array<float, kPoints>& low, const std::array<float, kPoints>& high, Colour col)
         {
-            const float x0 = plotL + (plotR - plotL) * (float) k / (kPoints - 1), x1 = plotL + (plotR - plotL) * (float) (k + 1) / (kPoints - 1);
-            const float i0 = fy (curIn[(size_t) k]), i1 = fy (curIn[(size_t) k + 1]), o0 = fy (curOut[(size_t) k]), o1 = fy (curOut[(size_t) k + 1]);
-            const float d = 0.5f * ((curOut[(size_t) k] - curIn[(size_t) k]) + (curOut[(size_t) k + 1] - curIn[(size_t) k + 1]));
-            if (std::abs (d) < 0.25f) continue;
-            Path q; q.startNewSubPath (x0, i0); q.lineTo (x1, i1); q.lineTo (x1, o1); q.lineTo (x0, o0); q.closeSubPath();
-            g.setColour ((d > 0 ? t->air : t->smooth).withAlpha (0.6f)); g.fillPath (q);
+            int k = 0;
+            while (k < kPoints)
+            {
+                while (k < kPoints && high[(size_t) k] - low[(size_t) k] < 0.3f) ++k;
+                const int a0 = k;
+                while (k < kPoints && high[(size_t) k] - low[(size_t) k] >= 0.3f) ++k;
+                const int a1 = k - 1;
+                if (a1 <= a0) continue;
+                Path q; q.startNewSubPath (px (a0), fy (low[(size_t) a0]));
+                for (int j = a0 + 1; j <= a1; ++j) q.lineTo (px (j), fy (low[(size_t) j]));
+                for (int j = a1; j >= a0; --j) q.lineTo (px (j), fy (high[(size_t) j]));
+                q.closeSubPath();
+                g.setColour (col); g.fillPath (q);
+            }
+        };
+        // coral: what AIR added (input up to the sound after AIR)
+        band (curIn, curMid, t->air.withAlpha (0.6f));
+        // blue: what SMOOTH took away (the output up to the sound after AIR), drawn above the output line
+        band (curOut, curMid, t->smooth.withAlpha (0.72f));
+        // and a thin blue edge along what the top end would have been without SMOOTH
+        {
+            Path edge; bool on = false;
+            for (int k = 0; k < kPoints; ++k)
+            {
+                const bool cut = curMid[(size_t) k] - curOut[(size_t) k] > 0.3f;
+                if (cut) { if (! on) edge.startNewSubPath (px (k), fy (curMid[(size_t) k])); else edge.lineTo (px (k), fy (curMid[(size_t) k])); }
+                on = cut;
+            }
+            g.setColour (t->smooth); g.strokePath (edge, PathStrokeType (1.2f));
         }
+
+        Path pout;
         pout.startNewSubPath (plotL, fy (curOut[0]));
-        for (int k = 1; k < kPoints; ++k) pout.lineTo (plotL + (plotR - plotL) * (float) k / (kPoints - 1), fy (curOut[(size_t) k]));
+        for (int k = 1; k < kPoints; ++k) pout.lineTo (px (k), fy (curOut[(size_t) k]));
         g.setColour (t->gline); g.strokePath (pout, PathStrokeType (1.6f));
+    }
+
+    // Lift starts: a coral handle on the axis, with a faint guide through the plot; drag it to move Lift starts
+    {
+        const float lh = proc.apvts.getRawParameterValue (ParamIDs::liftHz)->load();
+        const bool below = lh < lo - 1.0;
+        const float lx = fx (jlimit (lo, hi, (double) lh));
+        const bool active = hover == lift || dragging == lift;
+        g.setColour (t->air.withAlpha (active ? 0.55f : 0.22f));
+        for (float y = plotT; y < plotB - 6.0f; y += 6.0f) g.fillRect (lx - 0.5f, y, 1.0f, 3.0f);
+        Path tri;
+        if (below) { tri.addTriangle (lx - 1.0f, plotB, lx + 7.0f, plotB - 5.0f, lx + 7.0f, plotB + 5.0f); }   // pinned at the edge: Lift starts is below the view
+        else tri.addTriangle (lx, plotB - 6.0f, lx - 5.5f, plotB + 3.0f, lx + 5.5f, plotB + 3.0f);
+        g.setColour (t->air); g.fillPath (tri);
+        if (active)
+        {
+            const String txt = "Lift starts " + (lh >= 10000.0f ? String (lh / 1000.0f, 1) : String (lh / 1000.0f, 2)) + " kHz";
+            g.setFont (Fonts::mono (10.0f));
+            const float w = 120.0f, x = jlimit (plotL, plotR - w, lx + 8.0f);
+            g.setColour (t->glass.withAlpha (0.85f)); g.fillRoundedRectangle (x, plotT + 2.0f, w, 16.0f, 4.0f);
+            g.setColour (t->air); g.drawText (txt, Rectangle<float> (x, plotT + 2.0f, w, 16.0f), Justification::centred);
+        }
     }
 
     // SMOOTH history: the last ~9 seconds, newest on the right
     g.setColour (t->glass); g.fillRoundedRectangle (hist, 8.0f);
     const int m = (int) history.size(); const float bw = (hist.getWidth() - 16.0f) / (float) m;
+    const int newest = (histPos / 2) % m;
     for (int k = 0; k < m; ++k)
     {
-        const float v = history[(size_t) ((histPos + k) % m)];
+        const float v = history[(size_t) ((newest + 1 + k) % m)];
         const float bh = jmin (hist.getHeight() - 8.0f, v * 4.6f);
         if (bh > 0.5f) { g.setColour (t->smooth.withAlpha (0.35f + 0.65f * (float) k / (float) m)); g.fillRoundedRectangle (hist.getX() + 8.0f + (float) k * bw, hist.getY() + 4.0f, bw * 0.7f, bh, 1.0f); }
     }
 
-    // BRIGHT: how close the top end is to SMOOTH's limit, with the limit marked
+    // BRIGHT: how close the top end is to SMOOTH's limit, with the limit marked; drag the marker to set Limit
     const bool br = proc.apvts.getRawParameterValue (ParamIDs::trigger)->load() < 0.5f;
-    const float lo = br ? -30.0f : -48.0f, hi = br ? 12.0f : 0.0f;
+    const float lo2 = br ? -30.0f : -48.0f, hi2 = br ? 12.0f : 0.0f;
     g.setColour (t->dim);
     spaced (g, br ? "BRIGHT" : "HF LEVEL", { brightRow.getX(), brightRow.getY(), 80.0f, brightRow.getHeight() }, Fonts::bold (9.0f), 0.12f, Justification::centredLeft);
-    const Rectangle<float> track (brightRow.getX() + 88.0f, brightRow.getCentreY() - 3.0f, brightRow.getWidth() - 88.0f - 120.0f, 6.0f);
+    const auto track = limitTrack();
     g.setColour (t->track); g.fillRoundedRectangle (track, 3.0f);
-    const float bp = jlimit (0.0f, 1.0f, (bright - lo) / (hi - lo)), tp = jlimit (0.0f, 1.0f, (thr - lo) / (hi - lo));
+    const float bp = jlimit (0.0f, 1.0f, (bright - lo2) / (hi2 - lo2)), tp = jlimit (0.0f, 1.0f, (thr - lo2) / (hi2 - lo2));
     g.setColour (bright > thr ? t->smooth : t->soft); g.fillRoundedRectangle (track.withWidth (track.getWidth() * bp), 3.0f);
-    g.setColour (t->smooth); g.fillRect (track.getX() + track.getWidth() * tp - 1.0f, track.getY() - 4.0f, 2.0f, track.getHeight() + 8.0f);
+    const float tx = track.getX() + track.getWidth() * tp;
+    const bool lact = hover == limit || dragging == limit;
+    g.setColour (t->smooth);
+    g.fillRoundedRectangle (tx - (lact ? 3.0f : 2.0f), track.getY() - 5.0f, lact ? 6.0f : 4.0f, track.getHeight() + 10.0f, 2.0f);
     g.setFont (Fonts::mono (11.0f));
     g.drawText ("limit " + String (thr, 1), Rectangle<float> (track.getRight() + 8.0f, brightRow.getY() - 2.0f, 112.0f, brightRow.getHeight() + 4.0f), Justification::centredRight);
 }
@@ -433,9 +628,27 @@ namespace
                 addAndMakeVisible (b);
                 b->setAlpha (0.01f);   // the swatches are drawn by the panel; the buttons only take the clicks
             }
-            setSize (300, 200);
+            const char* rn[] = { "Focused  2-20k", "Wide  1-20k" };
+            for (int i = 0; i < 2; ++i) addSeg (range, rn[i], i, ed.getSpectrumRange(), "specRange");
+            const char* sn[] = { "Fast", "Normal", "Slow" };
+            for (int i = 0; i < 3; ++i) addSeg (speed, sn[i], i, ed.getSpectrumSpeed(), "specSpeed");
+            setSize (300, 296);
         }
-        void resized() override { for (int i = 0; i < buttons.size(); ++i) buttons[i]->setBounds (14 + i * 140, 40, 130, 70); }
+        void addSeg (OwnedArray<TextButton>& arr, const char* name, int i, int current, const char* key)
+        {
+            auto* b = arr.add (new TextButton (name));
+            b->setClickingTogglesState (false);
+            b->setToggleState (i == current, dontSendNotification);
+            b->getProperties().set ("style", "seg");
+            b->onClick = [this, &arr, i, key] { ed.setSpectrumOption (key, i); for (int k = 0; k < arr.size(); ++k) arr[k]->setToggleState (k == i, dontSendNotification); };
+            addAndMakeVisible (b);
+        }
+        void resized() override
+        {
+            for (int i = 0; i < buttons.size(); ++i) buttons[i]->setBounds (14 + i * 140, 40, 130, 70);
+            for (int i = 0; i < range.size(); ++i) range[i]->setBounds (78 + i * 104, 144, 100, 24);
+            for (int i = 0; i < speed.size(); ++i) speed[i]->setBounds (78 + i * 69, 176, 66, 24);
+        }
         void paint (Graphics& g) override
         {
             const auto& t = theme (ed.getThemeIndex());
@@ -453,15 +666,23 @@ namespace
                 g.setColour (t.toptext); g.setFont (Fonts::semibold (12.0f));
                 g.drawText (s.name, Rectangle<float> (r.getX(), chip.getBottom() + 4.0f, r.getWidth(), 22.0f), Justification::centred);
             }
-            g.setColour (t.toptext.withAlpha (0.75f)); spaced (g, "ABOUT", { 14.0f, 124.0f, 200.0f, 16.0f }, Fonts::bold (10.0f), 0.16f, Justification::centredLeft);
+            g.setColour (t.toptext.withAlpha (0.75f)); spaced (g, "SPECTRUM", { 14.0f, 122.0f, 200.0f, 16.0f }, Fonts::bold (10.0f), 0.16f, Justification::centredLeft);
+            g.setColour (t.toptext.withAlpha (0.9f)); g.setFont (Fonts::regular (11.0f));
+            g.setColour (t.topwell);
+            g.fillRoundedRectangle (76.0f, 142.0f, 2 * 104.0f, 28.0f, 14.0f);
+            g.fillRoundedRectangle (76.0f, 174.0f, 3 * 69.0f + 1.0f, 28.0f, 14.0f);
+            g.setColour (t.toptext.withAlpha (0.9f));
+            g.drawText ("Range", Rectangle<float> (14.0f, 144.0f, 60.0f, 24.0f), Justification::centredLeft);
+            g.drawText ("Speed", Rectangle<float> (14.0f, 176.0f, 60.0f, 24.0f), Justification::centredLeft);
+            g.setColour (t.toptext.withAlpha (0.75f)); spaced (g, "ABOUT", { 14.0f, 220.0f, 200.0f, 16.0f }, Fonts::bold (10.0f), 0.16f, Justification::centredLeft);
             g.setColour (t.toptext.withAlpha (0.9f)); g.setFont (Fonts::regular (11.0f));
             const String info = "Airlift " + String (JucePlugin_VersionString) + "  by Emersonar\n"
                               + "Latency " + String (proc.getLatencyMs(), 1) + " ms (fixed, reported to your DAW)\n"
                               + "Oversampling " + String (proc.getOversampling()) + String (CharPointer_UTF8 ("\xc3\x97")) + " at " + String (proc.getRate() / 1000.0, 1) + " kHz";
-            g.drawFittedText (info, 14, 144, getWidth() - 28, 50, Justification::topLeft, 3, 1.0f);
+            g.drawFittedText (info, 14, 240, getWidth() - 28, 50, Justification::topLeft, 3, 1.0f);
         }
         AirliftEditor& ed; AirliftProcessor& proc;
-        OwnedArray<TextButton> buttons;
+        OwnedArray<TextButton> buttons, range, speed;
     };
 
     // the "by Emersonar" lettering from Billy's logo file (the GHOSTNOTE row's last three shapes), drawn as it is
@@ -537,6 +758,8 @@ AirliftEditor::AirliftEditor (AirliftProcessor& p) : AudioProcessorEditor (p), p
     o.osxLibrarySubFolder = "Application Support";
     settingsFile = std::make_unique<PropertiesFile> (o);
     themeIndex = jlimit (0, kNumThemes - 1, settingsFile->getIntValue ("theme", 0));
+    spectrum.rangeMode = jlimit (0, 1, settingsFile->getIntValue ("specRange", 0));
+    spectrum.speedMode = jlimit (0, 2, settingsFile->getIntValue ("specSpeed", 1));
     laf.t = &theme (themeIndex); laf.applyTheme();
     setLookAndFeel (&laf);
     addAndMakeVisible (content);
@@ -624,6 +847,14 @@ void AirliftEditor::setThemeIndex (int i)
     if (settingsFile != nullptr) { settingsFile->setValue ("theme", themeIndex); settingsFile->saveIfNeeded(); }
     sendLookAndFeelChange();
     repaint(); content.repaint();
+}
+
+void AirliftEditor::setSpectrumOption (const char* key, int value)
+{
+    if (String (key) == "specRange") spectrum.rangeMode = jlimit (0, 1, value);
+    else spectrum.speedMode = jlimit (0, 2, value);
+    if (settingsFile != nullptr) { settingsFile->setValue (key, value); settingsFile->saveIfNeeded(); }
+    spectrum.repaint();
 }
 
 void AirliftEditor::openSettings()
