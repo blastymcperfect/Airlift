@@ -40,7 +40,7 @@ namespace airlift::ui
     // the live spectrum, the SMOOTH history strip and the BRIGHT bar (the top card).
     // Treble-tuned analysis: a short (~21 ms) window, every hop analysed (no audio is skipped between frames),
     // peaks held until the next frame, then a fixed fall rate. Coral = what AIR added, blue = what SMOOTH took away.
-    // The Lift starts tick and the BRIGHT limit marker can be dragged.
+    // The Air starts (coral) and Smooth starts (blue) handles and the BRIGHT threshold marker can be dragged.
     class Spectrum : public juce::Component, private juce::Timer
     {
     public:
@@ -74,7 +74,7 @@ namespace airlift::ui
         bool hasData = false;
         double lastMs = 0;
         // interaction
-        enum Handle { none, lift, limit };
+        enum Handle { none, lift, smoothStart, limit };
         Handle hover = none, dragging = none;
         juce::RangedAudioParameter* param (Handle h) const;
         Handle hit (juce::Point<float> p) const;
@@ -156,9 +156,10 @@ private:
     Knob* addKnob (const char* id, const juce::String& label, bool big, int role, const char* macro = nullptr);
     Knob *kAir = nullptr, *kSmooth = nullptr, *kMix = nullptr;
 
-    juce::ComboBox shelfBox, detectBox;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> shelfAtt, detectAtt;
+    juce::ComboBox shelfBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> shelfAtt;
     juce::TextButton trigButtons[2] { juce::TextButton ("Brightness"), juce::TextButton ("Level") };
+    juce::TextButton detectButtons[2] { juce::TextButton ("Each side"), juce::TextButton ("Linked") };
     juce::TextButton listenButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> listenAtt;
 

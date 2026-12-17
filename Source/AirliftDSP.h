@@ -22,6 +22,7 @@ namespace airlift
         int   shape = 0;                                                   // 0 gentle, 1 medium, 2 steep
         // SMOOTH
         float smooth = 0.4f, limit = 0.6f, smTape = 0.6f, calm = 0.2f;     // 0..1
+        float smoothHz = 6400;                                             // where SMOOTH starts
         float attackMs = 1, releaseMs = 80, lookaheadMs = 1;
         bool  linked = true;
         int   trigger = 0;                                                 // 0 Brightness, 1 Level

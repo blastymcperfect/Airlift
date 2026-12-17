@@ -14,6 +14,7 @@ namespace ParamIDs
     inline constexpr const char* airTube    = "airTube";
     inline constexpr const char* airExciter = "airExciter";
     inline constexpr const char* liftHz     = "liftHz";
+    inline constexpr const char* smoothHz   = "smoothHz";
     inline constexpr const char* maxLift    = "maxLift";
     inline constexpr const char* width      = "width";
     inline constexpr const char* shape      = "shape";

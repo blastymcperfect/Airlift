@@ -1,6 +1,6 @@
 # AIRLIFT by Emersonar
 
-*Manual for version 0.3.1 (test build)*
+*Manual for version 0.4.0 (test build)*
 
 Airlift adds "air". **AIR** lifts the quiet top end of a sound (breath, room, shimmer, cymbal decay) and can add harmonics up there. **SMOOTH** then rounds off and catches the loud, harsh treble (s and t sounds, hat hits, pick attack). You get a big, thick, bright top end that isn't harsh.
 
@@ -44,9 +44,9 @@ Colors: **coral** = AIR, **blue** = SMOOTH, **cream** = settings the macros don'
 | Tape | Warm, even harmonics added on top. |
 | Tube | Richer, slightly asymmetric harmonics added on top. |
 | Exciter | Bright, sparkly harmonics, good for dark sources. |
-| Lift starts | Where the lift and the added harmonics begin. Lower = more presence, higher = more "air". The coral tick on the spectrum shows it. |
+| Air starts | Where AIR begins: the lift and the added harmonics. Lower = more presence, higher = more "air". The coral triangle on the spectrum shows it. |
 | Max lift | The most the lift can reach (AIR and Lift at 100%, on quiet material). |
-| Air width | Stereo width of what AIR adds. 100% = as the source. Higher spreads the added air wider without ever pulling the center down. |
+| Air width | Stereo width of only what AIR adds (the lift and harmonics), never the original sound. 100% = as wide as the source, 0% = the added air in mono, 200% = twice as wide. Higher spreads the air out to the sides without pulling the center down. On a mono source there's nothing to widen. |
 | Shelf | Gentle, Medium or Steep: how the lift rises from its start frequency. |
 
 Tape, Tube and Exciter stack: use any mix of them.
@@ -65,25 +65,26 @@ SMOOTH works in a fixed order: Tape, then Limit, then Calm.
 | Listen (headphones) | Plays only what SMOOTH is taking away. You should mostly hear "s" sounds and spikes. If you hear words or the body of the sound, back SMOOTH off. |
 | Limit | A fast high-frequency limiter that catches harsh peaks. |
 | Tape | Tape-style rounding of the top end's peaks: gentler than Limit, adds density. |
-| Calm | Broad, gentle resonance control. Only steps in when one treble area pokes out far above its neighbours (a whistling "s", a ringing cymbal), so normally it's invisible. |
+| Calm | Broad, gentle resonance control, from Smooth starts up. Only steps in when one treble area pokes out far above its neighbours (a whistling "s", a ringing cymbal), so normally it's invisible. |
+| Smooth starts | Where SMOOTH begins: Limit, Tape and Calm all work from here up. Set it separately from Air starts, e.g. AIR from 2.5 kHz for presence while SMOOTH only works above 8 kHz on cymbals and "s" sounds. The blue triangle at the top of the spectrum shows it. |
 | Attack | How fast Limit grabs a harsh peak. |
 | Release | How fast it lets go. Too fast can sound lispy; too slow can dull the next word. |
 | Lookahead | How far ahead Limit listens, so it can catch peaks before they happen. |
 | Trigger | **Brightness** (default): SMOOTH reacts to treble that's too loud compared with the body of the sound, so it works the same at any input level, even on quiet, very bright material. **Level**: SMOOTH reacts to how loud the treble is in absolute terms, so it needs a hotter input. The lift follows the same choice. |
-| Detect | Each side: left and right are smoothed separately. Linked: both sides move together (keeps the stereo image steady). |
+| Detect | **Each side**: left and right are smoothed separately. **Linked**: both sides move together (keeps the stereo image steady). |
 
 ## Display and meters
 
 - **Spectrum** (top): the live top end, 2 to 20 kHz (or 1 to 20 kHz, see Settings). The white line is the output. **Coral** is what AIR added; **blue**, above the white line, is what SMOOTH took away, with a thin blue edge where the top end would have been. It's tuned for treble: short, fast snapshots so every "s" and hat hit shows at its real height.
-- **Coral triangle** under the spectrum: Lift starts. Drag it left or right to move Lift starts; double-click to go back to the preset's value.
+- **Coral triangle** (bottom of the spectrum): Air starts. **Blue triangle** (top): Smooth starts. Drag either left or right; double-click to go back to the preset's value.
 - **Strip under it**: a running history of SMOOTH. Taller blue lines = more taken away at that moment.
-- **BRIGHT**: how bright the top end is right now. The blue marker is where SMOOTH starts acting ("limit" value on the right). Drag it to set the Limit amount; double-click to go back to the preset's value. In Level mode it reads the treble level in dBFS.
+- **BRIGHT**: how bright the top end is right now. The blue marker is SMOOTH's threshold, where it starts acting ("threshold" value on the right). Drag it to set it (it moves the Limit amount); double-click to go back to the preset's value. In Level mode it reads the treble level in dBFS.
 - **AIR / SMOOTH / OUT** (right): what AIR is adding, what SMOOTH is taking away (dB), and output level. The brass handle beside OUT is **OUTPUT** (−12 to +12 dB).
 
 ## Settings (gear)
 
 - **Appearance**: Atomic teal or Oxblood.
-- **Spectrum Range**: Focused (2 to 20 kHz, default) or Wide (1 to 20 kHz, for a Lift starts below 2 kHz).
+- **Spectrum Range**: Focused (2 to 20 kHz, default) or Wide (1 to 20 kHz, for an Air starts below 2 kHz).
 - **Spectrum Speed**: Fast, Normal (default) or Slow: how quickly the display falls back after a peak.
 - **About**: version, latency and oversampling.
 

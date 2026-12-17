@@ -205,6 +205,10 @@ int main (int argc, char* argv[])
     // ---------------------------------------------------------------- window snapshots
     {
         AirliftProcessor p; prep (p, sr, bs); p.selectPreset (0);
+        // AL_SNAP="liftHz=2500,smoothHz=8000": extra settings for the window pictures (for mock-ups)
+        if (const char* snap = std::getenv ("AL_SNAP"))
+            for (auto kv : juce::StringArray::fromTokens (snap, ",", ""))
+                set (p, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
         auto sig = makeSignal (sr, 1.0f, -52.0f, true, 3);   // fairly dull, with an occasional harsh burst
         for (int th = 0; th < airlift::ui::kNumThemes; ++th)
         {

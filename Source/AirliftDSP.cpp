@@ -9,7 +9,6 @@ namespace airlift
     {
         constexpr int kUpdate = 16;   // filter coefficients are recalculated every 16 (oversampled) samples
         constexpr double kPi = 3.14159265358979323846;
-        constexpr float kCalmHz[Engine::kCalmBands] = { 2500.0f, 3500.0f, 5000.0f, 7000.0f, 10000.0f, 14000.0f };
 
         inline float clampf (float v, float lo, float hi) { return std::min (hi, std::max (lo, v)); }
         inline float fin (float v, float lo, float hi, float fallback) { return emsr::isFinite (v) ? clampf (v, lo, hi) : fallback; }
@@ -150,7 +149,8 @@ namespace airlift
         const double q       = shapeQ (in.shape);
         const bool linked    = in.linked && nc > 1;
         const bool bright    = in.trigger == 0;
-        const float limHz    = clampf (std::max (liftHz * 0.8f, 4500.0f), 2000.0f, std::min (14000.0f, audibleTop));
+        // SMOOTH works from its own start frequency up (its own control, separate from AIR's)
+        const float limHz    = clampf (fin (in.smoothHz, 2000.0f, 16000.0f, 6400.0f), 2000.0f, std::min (16000.0f, audibleTop));
         const float bodyHz   = clampf (std::min (liftHz, limHz) * 0.4f, 400.0f, 2500.0f);
         const float exLo     = clampf (liftHz * 0.35f, 1500.0f, 6000.0f);
 
@@ -174,8 +174,13 @@ namespace airlift
         const float stDrive = 0.5f + 3.5f * effTapeS, stBlend = std::min (1.0f, effTapeS * 1.5f);
         // Calm: how far a band must stick out above the others before it's dipped, and the deepest dip
         const float calmMargin = 9.0f - 4.0f * effCalm, calmMax = 8.0f * effCalm;
-        int calmActive = 0;
-        for (float f : kCalmHz) if (f < audibleTop) ++calmActive;
+        // Calm's bands: half an octave apart, from where SMOOTH starts up to 16 kHz (fewer bands when that span is short)
+        float kCalmHz[kCalmBands] = {};
+        const float calmTop = std::min (16000.0f, audibleTop);
+        const int calmActive = juce::jlimit (1, kCalmBands, 1 + (int) std::lround (2.0 * std::log2 (std::max (1.0f, calmTop / limHz))));
+        for (int b = 0; b < kCalmBands; ++b)
+            kCalmHz[b] = calmActive > 1 ? clampf (limHz * std::pow (calmTop / limHz, (float) std::min (b, calmActive - 1) / (float) (calmActive - 1)), 2000.0f, calmTop)
+                                        : limHz;
         // air width: the added layer's sides, from none (0%) to double (200%); its centre is never reduced
         const float gMid = 1.0f, gSide = width;
 

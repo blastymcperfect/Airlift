@@ -2,6 +2,17 @@
 
 *by Emersonar*
 
+## 0.4.0
+
+- **New: Smooth starts.** SMOOTH now has its own start frequency, separate from AIR's. Example: AIR from 2.5 kHz for presence, SMOOTH only above 8 kHz. Before, SMOOTH always started at 0.8 x Lift starts (never below 4.5 kHz).
+- **Lift starts is now Air starts** (it sets where the harmonics start too, not only the lift).
+- **Blue Smooth starts triangle** at the top of the spectrum; drag it like the coral Air starts one.
+- **Calm follows Smooth starts:** its bands run from there up to 16 kHz (it used to sit at 2.5 to 14 kHz whatever SMOOTH was set to).
+- **Presets reworked** for the two separate starts. Vocal Air: AIR 8 kHz / SMOOTH 5.5 kHz. Vocal Forward: 3 / 5. Spoken Word: 5 / 4.5. Acoustic Shimmer: 4 / 6. Drum Sparkle: 6 / 8. Mix Air: 9 / 6. Dull Rescue: 4.5 / 7. Neutral: 8 / 6.
+- **Detect** is now a switch (Each side / Linked) under Trigger.
+- The BRIGHT readout now says **threshold**.
+- Sessions saved with 0.3 open with Smooth starts where it used to be, so the limiter sounds the same; Calm can sound slightly different because of its new range.
+
 ## 0.3.1
 
 - **Spectrum now shows what SMOOTH takes away** in blue, above the white output line, as well as what AIR adds in coral. (Before, AIR's additions and SMOOTH's cuts in the same place cancelled out on screen.)

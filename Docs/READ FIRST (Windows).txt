@@ -1,5 +1,5 @@
 AIRLIFT by emersonar  |  READ FIRST
-Test build 0.3.1 for Windows
+Test build 0.4.0 for Windows
 =====================================================================
 
 Thanks for testing Airlift! It adds "air": it lifts the quiet top
@@ -13,8 +13,8 @@ exactly what we want to hear about.
 WHAT'S IN THIS DOWNLOAD
 ---------------------------------------------------------------------
 - READ FIRST.txt                   this file
-- Airlift Manual 0.3.1.pdf        the full guide, for new users
-- Airlift Change Log 0.3.1.pdf    what's new, for returning testers
+- Airlift Manual 0.4.0.pdf        the full guide, for new users
+- Airlift Change Log 0.4.0.pdf    what's new, for returning testers
 - Airlift.vst3                    the plug-in (a folder)
 - install.ps1                      the installer the command below runs
 
@@ -56,7 +56,7 @@ $n='Airlift'; $dl=(New-Object -ComObject Shell.Application).Namespace('shell:Dow
 5. Windows asks "Do you want to allow this app to make changes to
    your device?" - click Yes.
 
-6. A blue window opens and should say:   Installed version: 0.3.1
+6. A blue window opens and should say:   Installed version: 0.4.0
    Press Enter to close it. You're done.
 
    "Can't find Airlift-Windows": the download isn't in Downloads, or

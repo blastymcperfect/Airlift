@@ -356,15 +356,24 @@ Rectangle<float> Spectrum::limitTrack() const
 
 RangedAudioParameter* Spectrum::param (Handle h) const
 {
-    return proc.apvts.getParameter (h == lift ? ParamIDs::liftHz : ParamIDs::smLimit);
+    return proc.apvts.getParameter (h == lift ? ParamIDs::liftHz : (h == smoothStart ? ParamIDs::smoothHz : ParamIDs::smLimit));
 }
 
 Spectrum::Handle Spectrum::hit (Point<float> p) const
 {
     const auto pl = plot();
-    const float lh = jlimit (fLo(), fHi(), proc.apvts.getRawParameterValue (ParamIDs::liftHz)->load());
-    const float lx = pl.getX() + pl.getWidth() * (float) (std::log (lh / fLo()) / std::log (fHi() / fLo()));
-    if (std::abs (p.x - lx) < 8.0f && p.y > pl.getY() && p.y < pl.getBottom() + 18.0f) return lift;
+    auto xOf = [&] (const char* id) { const float f = jlimit (fLo(), fHi(), proc.apvts.getRawParameterValue (id)->load());
+                                      return pl.getX() + pl.getWidth() * (float) (std::log (f / fLo()) / std::log (fHi() / fLo())); };
+    // coral (Air starts) is grabbed in the lower half of the plot, blue (Smooth starts) in the upper half, so they can share an x
+    if (p.y > pl.getY() - 10.0f && p.y < pl.getBottom() + 18.0f)
+    {
+        const bool upper = p.y < pl.getCentreY();
+        const float dl = std::abs (p.x - xOf (ParamIDs::liftHz)), ds = std::abs (p.x - xOf (ParamIDs::smoothHz));
+        if (upper && ds < 8.0f) return smoothStart;
+        if (! upper && dl < 8.0f) return lift;
+        if (dl < 8.0f) return lift;
+        if (ds < 8.0f) return smoothStart;
+    }
     const bool br = proc.apvts.getRawParameterValue (ParamIDs::trigger)->load() < 0.5f;
     const float lo = br ? -30.0f : -48.0f, hi = br ? 12.0f : 0.0f;
     const auto tr = limitTrack();
@@ -376,12 +385,13 @@ Spectrum::Handle Spectrum::hit (Point<float> p) const
 
 void Spectrum::dragTo (float x)
 {
-    if (dragging == lift)
+    if (dragging == lift || dragging == smoothStart)
     {
         const auto pl = plot();
         const float frac = jlimit (0.0f, 1.0f, (x - pl.getX()) / pl.getWidth());
         const float f = fLo() * std::pow (fHi() / fLo(), frac);
-        auto* p = param (lift); p->setValueNotifyingHost (p->convertTo0to1 (jlimit (1000.0f, 16000.0f, f)));
+        auto* p = param (dragging);
+        p->setValueNotifyingHost (p->convertTo0to1 (dragging == lift ? jlimit (1000.0f, 16000.0f, f) : jlimit (2000.0f, 16000.0f, f)));
     }
     else if (dragging == limit)
     {
@@ -422,7 +432,7 @@ void Spectrum::mouseDoubleClick (const MouseEvent& e)
     const auto& pr = airlift::kPresets[jlimit (0, airlift::kNumPresets - 1, proc.getPresetIndex())];
     auto* p = param (h);
     p->beginChangeGesture();
-    p->setValueNotifyingHost (p->convertTo0to1 (h == lift ? pr.liftHz : pr.limit));
+    p->setValueNotifyingHost (p->convertTo0to1 (h == lift ? pr.liftHz : (h == smoothStart ? pr.smoothHz : pr.limit)));
     p->endChangeGesture();
 }
 
@@ -500,27 +510,33 @@ void Spectrum::paint (Graphics& g)
         g.setColour (t->gline); g.strokePath (pout, PathStrokeType (1.6f));
     }
 
-    // Lift starts: a coral handle on the axis, with a faint guide through the plot; drag it to move Lift starts
+    // the two start handles: Air starts (coral, on the axis, pointing up) and Smooth starts (blue, at the top, pointing down).
+    // Faint guides run through the plot; drag either one left or right.
+    auto handle = [&] (const char* id, Handle me, Colour col, bool top, const char* name)
     {
-        const float lh = proc.apvts.getRawParameterValue (ParamIDs::liftHz)->load();
-        const bool below = lh < lo - 1.0;
-        const float lx = fx (jlimit (lo, hi, (double) lh));
-        const bool active = hover == lift || dragging == lift;
-        g.setColour (t->air.withAlpha (active ? 0.55f : 0.22f));
-        for (float y = plotT; y < plotB - 6.0f; y += 6.0f) g.fillRect (lx - 0.5f, y, 1.0f, 3.0f);
+        const float hz = proc.apvts.getRawParameterValue (id)->load();
+        const bool below = hz < lo - 1.0;
+        const float x = fx (jlimit (lo, hi, (double) hz));
+        const bool active = hover == me || dragging == me;
+        g.setColour (col.withAlpha (active ? 0.6f : 0.24f));
+        for (float y = plotT + (top ? 8.0f : 0.0f); y < plotB - (top ? 0.0f : 6.0f); y += 6.0f) g.fillRect (x - 0.5f, y, 1.0f, 3.0f);
         Path tri;
-        if (below) { tri.addTriangle (lx - 1.0f, plotB, lx + 7.0f, plotB - 5.0f, lx + 7.0f, plotB + 5.0f); }   // pinned at the edge: Lift starts is below the view
-        else tri.addTriangle (lx, plotB - 6.0f, lx - 5.5f, plotB + 3.0f, lx + 5.5f, plotB + 3.0f);
-        g.setColour (t->air); g.fillPath (tri);
+        const float yb = top ? plotT : plotB;
+        if (below) tri.addTriangle (x - 1.0f, yb, x + 7.0f, yb - 5.0f, x + 7.0f, yb + 5.0f);   // pinned at the edge: it's below the view
+        else if (top) tri.addTriangle (x, plotT + 6.0f, x - 5.5f, plotT - 3.0f, x + 5.5f, plotT - 3.0f);
+        else tri.addTriangle (x, plotB - 6.0f, x - 5.5f, plotB + 3.0f, x + 5.5f, plotB + 3.0f);
+        g.setColour (col); g.fillPath (tri);
         if (active)
         {
-            const String txt = "Lift starts " + (lh >= 10000.0f ? String (lh / 1000.0f, 1) : String (lh / 1000.0f, 2)) + " kHz";
+            const String txt = String (name) + " " + (hz >= 10000.0f ? String (hz / 1000.0f, 1) : String (hz / 1000.0f, 2)) + " kHz";
             g.setFont (Fonts::mono (10.0f));
-            const float w = 120.0f, x = jlimit (plotL, plotR - w, lx + 8.0f);
-            g.setColour (t->glass.withAlpha (0.85f)); g.fillRoundedRectangle (x, plotT + 2.0f, w, 16.0f, 4.0f);
-            g.setColour (t->air); g.drawText (txt, Rectangle<float> (x, plotT + 2.0f, w, 16.0f), Justification::centred);
+            const float w = 136.0f, bx = jlimit (plotL, plotR - w, x + 8.0f), by = top ? plotT + 6.0f : plotB - 22.0f;
+            g.setColour (t->glass.withAlpha (0.88f)); g.fillRoundedRectangle (bx, by, w, 16.0f, 4.0f);
+            g.setColour (col); g.drawText (txt, Rectangle<float> (bx, by, w, 16.0f), Justification::centred);
         }
-    }
+    };
+    handle (ParamIDs::liftHz, lift, t->air, false, "Air starts");
+    handle (ParamIDs::smoothHz, smoothStart, t->smooth, true, "Smooth starts");
 
     // SMOOTH history: the last ~9 seconds, newest on the right
     g.setColour (t->glass); g.fillRoundedRectangle (hist, 8.0f);
@@ -547,7 +563,7 @@ void Spectrum::paint (Graphics& g)
     g.setColour (t->smooth);
     g.fillRoundedRectangle (tx - (lact ? 3.0f : 2.0f), track.getY() - 5.0f, lact ? 6.0f : 4.0f, track.getHeight() + 10.0f, 2.0f);
     g.setFont (Fonts::mono (11.0f));
-    g.drawText ("limit " + String (thr, 1), Rectangle<float> (track.getRight() + 8.0f, brightRow.getY() - 2.0f, 112.0f, brightRow.getHeight() + 4.0f), Justification::centredRight);
+    g.drawText ("threshold " + String (thr, 1), Rectangle<float> (track.getRight() + 8.0f, brightRow.getY() - 2.0f, 112.0f, brightRow.getHeight() + 4.0f), Justification::centredRight);
 }
 
 // ================================================================ meters
@@ -786,7 +802,7 @@ AirliftEditor::AirliftEditor (AirliftProcessor& p) : AudioProcessorEditor (p), p
     addKnob (ParamIDs::airTape, "TAPE", false, 1, ParamIDs::air);
     addKnob (ParamIDs::airTube, "TUBE", false, 1, ParamIDs::air);
     addKnob (ParamIDs::airExciter, "EXCITER", false, 1, ParamIDs::air);
-    addKnob (ParamIDs::liftHz, "LIFT STARTS", false, 0);
+    addKnob (ParamIDs::liftHz, "AIR STARTS", false, 0);
     addKnob (ParamIDs::maxLift, "MAX LIFT", false, 0);
     addKnob (ParamIDs::width, "AIR WIDTH", false, 0);
     // SMOOTH
@@ -794,6 +810,7 @@ AirliftEditor::AirliftEditor (AirliftProcessor& p) : AudioProcessorEditor (p), p
     addKnob (ParamIDs::smLimit, "LIMIT", false, 2, ParamIDs::smooth);
     addKnob (ParamIDs::smTape, "TAPE", false, 2, ParamIDs::smooth);
     addKnob (ParamIDs::smCalm, "CALM", false, 2, ParamIDs::smooth);
+    addKnob (ParamIDs::smoothHz, "SMOOTH STARTS", false, 0);
     addKnob (ParamIDs::attack, "ATTACK", false, 0);
     addKnob (ParamIDs::release, "RELEASE", false, 0);
     addKnob (ParamIDs::lookahead, "LOOKAHEAD", false, 0);
@@ -801,12 +818,9 @@ AirliftEditor::AirliftEditor (AirliftProcessor& p) : AudioProcessorEditor (p), p
     kMix = addKnob (ParamIDs::mix, "MIX", true, 0);
 
     shelfBox.addItemList ({ airlift::kShapeNames[0], airlift::kShapeNames[1], airlift::kShapeNames[2] }, 1);
-    detectBox.addItemList ({ airlift::kLinkNames[0], airlift::kLinkNames[1] }, 1);
     shelfAtt = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamIDs::shape, shelfBox);
-    detectAtt = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamIDs::detection, detectBox);
     shelfBox.setTooltip ("How the lift (and SMOOTH's cut) rises from where it starts");
-    detectBox.setTooltip ("Each side: left and right are smoothed separately. Linked: both move together");
-    content.addAndMakeVisible (shelfBox); content.addAndMakeVisible (detectBox);
+    content.addAndMakeVisible (shelfBox);
 
     for (int t = 0; t < 2; ++t)
     {
@@ -815,6 +829,10 @@ AirliftEditor::AirliftEditor (AirliftProcessor& p) : AudioProcessorEditor (p), p
                                           : "SMOOTH reacts to treble that's too loud in absolute level (needs a hotter input)");
         trigButtons[t].onClick = [this, t] { proc.setChoice (ParamIDs::trigger, t); };
         content.addAndMakeVisible (trigButtons[t]);
+        detectButtons[t].getProperties().set ("style", "seg");
+        detectButtons[t].setTooltip (t == 0 ? "Left and right are smoothed separately" : "Left and right are smoothed together (keeps the stereo image steady)");
+        detectButtons[t].onClick = [this, t] { proc.setChoice (ParamIDs::detection, t); };
+        content.addAndMakeVisible (detectButtons[t]);
     }
     listenButton.getProperties().set ("style", "listen"); listenButton.getProperties().set ("icon", "phones");
     listenButton.setClickingTogglesState (true);
@@ -893,6 +911,8 @@ void AirliftEditor::timerCallback()
     }
     const int trig = proc.apvts.getRawParameterValue (ParamIDs::trigger)->load() < 0.5f ? 0 : 1;
     for (int t = 0; t < 2; ++t) trigButtons[t].setToggleState (t == trig, dontSendNotification);
+    const int det = proc.apvts.getRawParameterValue (ParamIDs::detection)->load() < 0.5f ? 0 : 1;
+    for (int t = 0; t < 2; ++t) detectButtons[t].setToggleState (t == det, dontSendNotification);
     // ingredient knobs: where they actually play, after their macro
     for (auto* k : knobs)
         if (k->macro != nullptr)
@@ -932,14 +952,20 @@ void AirliftEditor::Content::resized()
         else if (id == ParamIDs::smLimit)    place (k, smallAt (kSmCard, 0, kSmCard.getY() + 44));
         else if (id == ParamIDs::smTape)     place (k, smallAt (kSmCard, 1, kSmCard.getY() + 44));
         else if (id == ParamIDs::smCalm)     place (k, smallAt (kSmCard, 2, kSmCard.getY() + 44));
-        else if (id == ParamIDs::attack)     place (k, smallAt (kSmCard, 3, kSmCard.getY() + 50));
-        else if (id == ParamIDs::release)    place (k, smallAt (kSmCard, 4, kSmCard.getY() + 50));
-        else if (id == ParamIDs::lookahead)  place (k, smallAt (kSmCard, 5, kSmCard.getY() + 50));
+        else if (id == ParamIDs::lookahead)  place (k, smallAt (kSmCard, 3, kSmCard.getY() + 50));
+        else if (id == ParamIDs::smoothHz)   place (k, smallAt (kSmCard, 4, kSmCard.getY() + 50));   // straight under Air starts
+        else if (id == ParamIDs::attack)     place (k, smallAt (kSmCard, 5, kSmCard.getY() + 50));
+        else if (id == ParamIDs::release)    place (k, smallAt (kSmCard, 6, kSmCard.getY() + 50));
     }
     e.shelfBox.setBounds (colX (kAirCard, 7) + 6, kAirCard.getY() + 63, kColW - 12, 26);
-    e.trigButtons[0].setBounds (colX (kSmCard, 6) + 8, kSmCard.getY() + 61, kColW - 8, 30);
-    e.trigButtons[1].setBounds (colX (kSmCard, 7), kSmCard.getY() + 61, kColW - 8, 30);
-    e.detectBox.setBounds (colX (kSmCard, 8) + 8, kSmCard.getY() + 63, 2 * kColW - 16, 26);
+    {
+        // Trigger and Detect: two matching switches stacked in the last three columns
+        const int x0 = colX (kSmCard, 7) + 8, w = 3 * kColW - 16, half = w / 2;
+        e.trigButtons[0].setBounds (x0, kSmCard.getY() + 40, half, 28);
+        e.trigButtons[1].setBounds (x0 + half, kSmCard.getY() + 40, w - half, 28);
+        e.detectButtons[0].setBounds (x0, kSmCard.getY() + 94, half, 28);
+        e.detectButtons[1].setBounds (x0 + half, kSmCard.getY() + 94, w - half, 28);
+    }
     const auto sk = bigKnob (kSmCard);
     e.listenButton.setBounds (sk.getX() - 6, sk.getY() - 6, 28, 28);
 }
@@ -1015,13 +1041,13 @@ void AirliftEditor::Content::paint (Graphics& g)
     auto under = [&] (const String& s, Rectangle<int> ctl, int y)
     { txt (s, { (float) ctl.getX() - 20.0f, (float) y, (float) ctl.getWidth() + 40.0f, 13.0f }, Fonts::bold (8.5f), t.dim, 0.12f); };
     under ("SHELF", ed.shelfBox.getBounds(), kAirCard.getY() + 106);
-    under ("DETECT", ed.detectBox.getBounds(), kSmCard.getY() + 106);
-    // the trigger switch: one pill around both halves
+    // the Trigger and Detect switches: one pill around both halves of each
+    for (auto* pair : { ed.trigButtons, ed.detectButtons })
     {
-        const auto r = ed.trigButtons[0].getBounds().getUnion (ed.trigButtons[1].getBounds()).toFloat();
+        const auto r = pair[0].getBounds().getUnion (pair[1].getBounds()).toFloat();
         g.setColour (t.well); g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
         g.setColour (t.line2); g.drawRoundedRectangle (r.reduced (0.5f), r.getHeight() * 0.5f, 1.0f);
-        under ("TRIGGER", r.toNearestInt(), kSmCard.getY() + 106);
+        under (pair == ed.trigButtons ? "TRIGGER" : "DETECT", r.toNearestInt(), (int) r.getBottom() + 4);
     }
 }
 

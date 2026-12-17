@@ -41,7 +41,7 @@ AudioProcessorValueTreeState::ParameterLayout AirliftProcessor::createLayout()
     percent (ParamIDs::airTube, "Air: Tube", d.tube);
     percent (ParamIDs::airExciter, "Air: Exciter", d.exciter);
     NormalisableRange<float> hz (1000.0f, 16000.0f, 10.0f); hz.setSkewForCentre (5000.0f);
-    p.push_back (std::make_unique<P> (ParameterID { ParamIDs::liftHz, 1 }, "Lift Starts", hz, d.liftHz,
+    p.push_back (std::make_unique<P> (ParameterID { ParamIDs::liftHz, 1 }, "Air Starts", hz, d.liftHz,
         A().withStringFromValueFunction ([] (float v, int) { return String (v / 1000.0f, 1) + " kHz"; })));
     p.push_back (std::make_unique<P> (ParameterID { ParamIDs::maxLift, 1 }, "Max Lift", NormalisableRange<float> (0, 18, 0.1f), d.maxLiftDb,
         A().withStringFromValueFunction ([] (float v, int) { return "+" + String (roundToInt (v)) + " dB"; })));
@@ -52,6 +52,9 @@ AudioProcessorValueTreeState::ParameterLayout AirliftProcessor::createLayout()
     percent (ParamIDs::smLimit, "Smooth: Limit", d.limit);
     percent (ParamIDs::smTape, "Smooth: Tape", d.smTape);
     percent (ParamIDs::smCalm, "Smooth: Calm", d.calm);
+    NormalisableRange<float> shz (2000.0f, 16000.0f, 10.0f); shz.setSkewForCentre (6000.0f);
+    p.push_back (std::make_unique<P> (ParameterID { ParamIDs::smoothHz, 1 }, "Smooth Starts", shz, d.smoothHz,
+        A().withStringFromValueFunction ([] (float v, int) { return String (v / 1000.0f, 1) + " kHz"; })));
     NormalisableRange<float> att (0.05f, 20.0f, 0.01f); att.setSkewForCentre (1.0f);
     p.push_back (std::make_unique<P> (ParameterID { ParamIDs::attack, 1 }, "Attack", att, d.attackMs, A().withStringFromValueFunction (ms)));
     NormalisableRange<float> rel (5.0f, 1000.0f, 0.1f); rel.setSkewForCentre (80.0f);
@@ -114,6 +117,7 @@ void AirliftProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     s.air = raw (ParamIDs::air) / 100.0f;           s.lift = raw (ParamIDs::airLift) / 100.0f;
     s.tape = raw (ParamIDs::airTape) / 100.0f;      s.tube = raw (ParamIDs::airTube) / 100.0f;
     s.exciter = raw (ParamIDs::airExciter) / 100.0f;
+    s.smoothHz = raw (ParamIDs::smoothHz);
     s.liftHz = raw (ParamIDs::liftHz);              s.maxLiftDb = raw (ParamIDs::maxLift);
     s.width = raw (ParamIDs::width) / 100.0f;       s.shape = jlimit (0, 2, roundToInt (raw (ParamIDs::shape)));
     s.smooth = raw (ParamIDs::smooth) / 100.0f;     s.limit = raw (ParamIDs::smLimit) / 100.0f;
@@ -211,6 +215,7 @@ namespace
         { ParamIDs::attack, &airlift::Preset::attackMs, nullptr, 0.006f }, { ParamIDs::release, &airlift::Preset::releaseMs, nullptr, 0.06f },
         { ParamIDs::lookahead, &airlift::Preset::lookaheadMs, nullptr, 0.06f },
         { ParamIDs::trigger, nullptr, &airlift::Preset::trigger, 0 },    { ParamIDs::detection, nullptr, &airlift::Preset::linked, 0 },
+        { ParamIDs::smoothHz, &airlift::Preset::smoothHz, nullptr, 15.0f },
         { ParamIDs::mix, &airlift::Preset::mix, nullptr, 0.06f },        { ParamIDs::output, &airlift::Preset::outDb, nullptr, 0.06f },
     };
 }
@@ -258,6 +263,9 @@ void AirliftProcessor::setStateInformation (const void* data, int sizeInBytes)
         {
             apvts.replaceState (ValueTree::fromXml (*xml));
             appliedPreset = getPresetIndex();   // keep the session's own (possibly edited) settings
+            // sessions from before 0.4 had no Smooth starts: it followed Lift starts (0.8 x, never below 4.5 kHz)
+            if (xml->getChildByAttribute ("id", ParamIDs::smoothHz) == nullptr)
+                setParam (ParamIDs::smoothHz, jlimit (2000.0f, 16000.0f, jmax (raw (ParamIDs::liftHz) * 0.8f, 4500.0f)));
         }
 }
 
